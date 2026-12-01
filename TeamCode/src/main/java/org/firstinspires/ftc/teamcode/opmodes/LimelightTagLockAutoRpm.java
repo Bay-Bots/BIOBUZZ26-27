@@ -13,6 +13,8 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
+import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.List;
 
 /*
@@ -80,14 +82,15 @@ import java.util.List;
  *   - PIPELINE_INDEX must be an AprilTag pipeline (family 36h11)
  *
  * Before the first run, check the "Camera servo" settings below:
- *   - With the gears apart, press Init so the servo goes to SERVO_START_POS (0.5, the middle of
- *     its 5 turns), then mesh the gears with the turret pointing straight ahead.
- *   - TURRET_LIMIT_DEG: the turret sweeps this far each way from straight ahead in Section 1,
- *     and tracking stops there. Lower it if the Limelight's cable gets pulled tight.
+ *   - SERVO_START_POS (0.32) and TURRET_TRAVEL_DEG (360): Init sends the turret to servo 0.32,
+ *     and it turns at most 360 degrees from there (servo 0.32 to 0.97), sweeping back and forth
+ *     across that range in Section 1. Lower TURRET_TRAVEL_DEG if the cable gets pulled tight.
  *   - HIGHER_POSITION_TURNS_RIGHT: if the camera turns AWAY from the tag in Section 2 (the
  *     Driver Station flips between Section 1 and 2 and never reaches 3), flip it.
  *
  * If the camera swings back and forth across the tag instead of settling, lower TRACK_GAIN.
+ * If the turret twitches or will not lock while the motors shake the robot, raise ON_TARGET_DEG
+ * to 1.0.
  * If the motor spins the wrong way, flip MOTOR_DIRECTION.
  */
 @TeleOp(name = "Limelight Tag Lock + Auto RPM", group = "Test")
@@ -121,19 +124,22 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     // It turns the speeds below (in degrees) into servo movement, so close is good enough.
     private static final double SERVO_RANGE_DEG = 1620.0 * 60.0 / 176.0;
 
-    // Servo position with the turret pointing straight ahead (0.5 = the middle of the 5 turns).
-    // The servo goes here when you press Init, and the search sweeps around it.
-    private static final double SERVO_START_POS = 0.5;
+    // Servo position the turret starts at. The servo goes here when you press Init, and the
+    // search starts here. It is one end of the turret's travel.
+    private static final double SERVO_START_POS = 0.32;
 
-    // Farthest the turret may turn each way from straight ahead. The search sweeps between these
-    // limits and tracking stops at them. The servo could turn the turret about 276 degrees each
-    // way; 180 lets it point in any direction while twisting the Limelight's cable at most half
-    // a turn each way. Lower it if the cable gets pulled tight.
-    private static final double TURRET_LIMIT_DEG = 180.0;
+    // How far the turret may turn from the start, toward higher servo positions. The search
+    // sweeps from the start to this far away and back, and tracking stops at both ends, so the
+    // turret never turns more than one full turn (360 degrees) from where it started. From 0.32
+    // the servo has room for about 375 degrees of turret that way (only 177 the other way).
+    // A tag just past one end is in the same direction as a spot just inside the other end, so
+    // the turret swings around and centers it there. Lower it if the Limelight's cable gets tight.
+    private static final double TURRET_TRAVEL_DEG = 360.0;
 
-    // Ends of the sweep, as servo positions (worked out from the settings above)
-    private static final double SERVO_MIN_POS = Math.max(0.0, SERVO_START_POS - TURRET_LIMIT_DEG / SERVO_RANGE_DEG);
-    private static final double SERVO_MAX_POS = Math.min(1.0, SERVO_START_POS + TURRET_LIMIT_DEG / SERVO_RANGE_DEG);
+    // Ends of the turret's travel, as servo positions (worked out from the settings above;
+    // with 0.32 and 360 degrees: 0.320 to 0.972)
+    private static final double SERVO_MIN_POS = SERVO_START_POS;
+    private static final double SERVO_MAX_POS = Math.min(1.0, SERVO_START_POS + TURRET_TRAVEL_DEG / SERVO_RANGE_DEG);
 
     // true: a higher servo position turns the camera to the right (seen from behind the camera).
     // false on the turret, because the servo gear and the turret gear turn opposite ways.
@@ -159,12 +165,23 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     // to 1.0: the 5-turn servo's smallest step is about 1.2 degrees of turret (its 4 us deadband).
     private static final double ON_TARGET_DEG = 0.5;
 
-    // Section 2 hands over to Section 3 once tx has stayed at zero for this long
+    // Section 2 hands over to Section 3 once the steady tx (see the vibration filter below) has
+    // stayed at zero for this long
     private static final double LOCK_CONFIRM_SEC = 0.25;
 
     // Tag out of sight this long: give up and go back to Section 1. Shorter gaps (blur,
     // something passing in front of the tag) just make the servo wait where it is.
     private static final double LOST_TIMEOUT_SEC = 0.5;
+
+    // Vibration filter. The motors shake the robot, and with it the camera: tx jumps around from
+    // one camera frame to the next, and some frames miss the tag. So the decisions "is the turret
+    // centered?" (Section 2 locks) and "has the tag moved?" (Section 3 follows) use a steady tx:
+    // the median of the last TX_FILTER_FRAMES camera frames (one bad frame cannot move it),
+    // averaged over the last TX_AVERAGE_SEC (shaking back and forth around the tag cancels out).
+    // The turret still turns by each frame's tx, so it follows a moving tag as quickly as before.
+    // With heavy shaking, also raise ON_TARGET_DEG to 1.0. 1 frame and 0 seconds turn the filter off.
+    private static final int TX_FILTER_FRAMES = 3;
+    private static final double TX_AVERAGE_SEC = 0.25;
 
     // Longest time step used for one loop, so one slow loop cannot throw the servo a long way
     private static final double MAX_LOOP_SEC = 0.1;
@@ -228,6 +245,8 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     private Section section = Section.SEARCH;
     private double servoPosition = SERVO_START_POS;   // where the servo is being told to go
     private int searchDirection = +1;                 // +1: servo position going up, -1: going down
+    private boolean goingAround = false;              // swinging around to the far side for a tag
+    private double pastTheEndSec = 0;                 // how long the tag has stayed past an end of travel
     private int followedTagId = NO_TAG;               // the tag (34-37) Sections 2 and 3 follow
 
     // What the camera sees on this loop
@@ -239,7 +258,13 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
     private final ElapsedTime loopTimer = new ElapsedTime();
     private final ElapsedTime sinceTagSeen = new ElapsedTime();
-    private final ElapsedTime onTargetTimer = new ElapsedTime();   // how long tx has stayed at zero
+    private double onTargetSec = 0;                   // how long the steady tx has stayed at zero
+
+    // Vibration filter (see TX_FILTER_FRAMES and TX_AVERAGE_SEC)
+    private final ArrayDeque<Double> recentTx = new ArrayDeque<>();        // tx of the last few frames
+    private final ArrayDeque<double[]> recentMedians = new ArrayDeque<>(); // {time, median} over TX_AVERAGE_SEC
+    private double steadyTx;                          // the filtered tx the sections decide with
+    private double lastFrameTime = Double.NaN;        // Limelight's timestamp of the last frame added
 
     // =========================
     // PART B state
@@ -454,10 +479,17 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     // The servo slowly sweeps the camera until it sees AprilTag 34, 35, 36 or 37.
     // =====================================================================================
     private void section1Search(double dt) {
-        if (tag != null) {
+        // While swinging around to the far side for a tag (see goAroundTheOtherWay), ignore tags
+        // until the turret is past the middle of its travel
+        if (goingAround && (searchDirection > 0 ? servoPosition >= MIDDLE_POS : servoPosition <= MIDDLE_POS)) {
+            goingAround = false;
+        }
+        if (tag != null && goingAround) clearFilter();
+        else if (tag != null) {
             // Found one. Remember which, so Sections 2 and 3 stay on this tag.
             followedTagId = tag.getFiducialId();
-            onTargetTimer.reset();
+            onTargetSec = 0;
+            pastTheEndSec = 0;
             section = Section.ALIGN;
             return;
         }
@@ -486,18 +518,27 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
             goBackToSearch();
             return;
         }
-        if (tag == null) {
-            // Out of sight for a moment: hold still, and start the on-target count over
-            onTargetTimer.reset();
+        // Out of sight for a moment (shaking can make the camera miss a few frames): hold still.
+        // The on-target count waits instead of starting over, so missed frames cannot block the lock.
+        if (tag == null) return;
+
+        // The turret is pressed against an end of its travel and the tag has stayed well past it:
+        // swing around and center it from the other side, one turn around
+        if (shouldGoAround(dt)) {
+            goAroundTheOtherWay();
             return;
         }
 
-        double tx = tag.getTargetXDegrees();
-        turnToward(tx, dt);
+        // Turn by this frame's tx, so the turret keeps up with a moving tag
+        turnToward(tag.getTargetXDegrees(), dt);
 
-        // Locked once tx has stayed at zero for LOCK_CONFIRM_SEC without a break
-        if (Math.abs(tx) > ON_TARGET_DEG) onTargetTimer.reset();
-        if (onTargetTimer.seconds() >= LOCK_CONFIRM_SEC) section = Section.LOCKED;
+        // Locked once the steady tx has stayed at zero for LOCK_CONFIRM_SEC. A tag just past the
+        // end the turret is pressed against counts too: the turret is as close as it can get.
+        double past = degreesPastTheEnd();
+        boolean centered = Math.abs(steadyTx) <= ON_TARGET_DEG || (past > 0 && past <= GO_AROUND_DEG);
+        if (centered) onTargetSec += dt;
+        else onTargetSec = 0;
+        if (onTargetSec >= LOCK_CONFIRM_SEC) section = Section.LOCKED;
     }
 
     // =====================================================================================
@@ -511,9 +552,16 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         }
         if (tag == null) return;   // out of sight for a moment: hold still
 
-        // tx only leaves zero when the tag or the robot moves. Turn the camera to follow.
-        double tx = tag.getTargetXDegrees();
-        if (Math.abs(tx) > ON_TARGET_DEG) turnToward(tx, dt);
+        // The robot turned the tag well past an end of the turret's travel: swing around and find
+        // it from the other side, one turn around, instead of pressing against the end
+        if (shouldGoAround(dt)) {
+            goAroundTheOtherWay();
+            return;
+        }
+
+        // The steady tx only leaves zero when the tag or the robot really moves (shaking alone
+        // averages out), and only then does the turret turn to follow.
+        if (Math.abs(steadyTx) > ON_TARGET_DEG) turnToward(tag.getTargetXDegrees(), dt);
     }
 
     // =====================================================================================
@@ -526,10 +574,40 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         limelightHasData = result != null && result.getStaleness() <= MAX_RESULT_AGE_MS;
 
         tag = limelightHasData ? findTag(result.getFiducialResults()) : null;
-        if (tag != null) {
-            lastTx = tag.getTargetXDegrees();
-            sinceTagSeen.reset();
-        }
+        if (tag == null) return;
+
+        lastTx = tag.getTargetXDegrees();
+        sinceTagSeen.reset();
+
+        // The SDK reads the Limelight more often than the camera takes pictures, so the same frame
+        // can come back several times. Add each camera frame to the vibration filter only once.
+        // (A timestamp of 0 means the Limelight did not send one: then every reading counts.)
+        double frameTime = result.getTimestamp();
+        if (frameTime == 0 || frameTime != lastFrameTime) addToFilter(lastTx);
+        lastFrameTime = frameTime;
+    }
+
+    /**
+     * Adds one camera frame's tx to the vibration filter and updates steadyTx: the median of the
+     * last TX_FILTER_FRAMES frames, averaged over the last TX_AVERAGE_SEC.
+     */
+    private void addToFilter(double tx) {
+        recentTx.addLast(tx);
+        while (recentTx.size() > TX_FILTER_FRAMES) recentTx.removeFirst();
+
+        double[] sorted = new double[recentTx.size()];
+        int i = 0;
+        for (double value : recentTx) sorted[i++] = value;
+        Arrays.sort(sorted);
+        int middle = sorted.length / 2;
+        double median = (sorted.length % 2 == 1) ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2.0;
+
+        double now = getRuntime();
+        recentMedians.addLast(new double[] { now, median });
+        while (now - recentMedians.peekFirst()[0] > TX_AVERAGE_SEC) recentMedians.removeFirst();
+        double sum = 0;
+        for (double[] frame : recentMedians) sum += frame[1];
+        steadyTx = sum / recentMedians.size();
     }
 
     /** The wanted tag, or null. If more than one is in view, the biggest (closest) one. */
@@ -595,11 +673,65 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         return tag == null && sinceTagSeen.seconds() > LOST_TIMEOUT_SEC;
     }
 
+    // When the turret is pressed against an end of its travel, a tag up to this far past that end
+    // still counts as centered; farther than this, the turret swings around for it. The servo's
+    // deadband and gear slop blur the last degree or two, so a smaller number can send it back and forth.
+    private static final double GO_AROUND_DEG = 2.0;
+
+    // ...and it must stay that far past for this long (so shaking cannot send it around by mistake)
+    private static final double GO_AROUND_SEC = 0.5;
+
+    // Middle of the turret's travel, as a servo position
+    private static final double MIDDLE_POS = (SERVO_MIN_POS + SERVO_MAX_POS) / 2;
+
+    /**
+     * How many degrees past an end of its travel the tag is, when the turret is pressed against that
+     * end. 0 if the turret is not at an end, or the tag is not past it.
+     */
+    private double degreesPastTheEnd() {
+        double change = steadyTx / SERVO_RANGE_DEG;
+        double target = servoPosition + (HIGHER_POSITION_TURNS_RIGHT ? change : -change);
+        if (servoPosition <= SERVO_MIN_POS && target < SERVO_MIN_POS) return (SERVO_MIN_POS - target) * SERVO_RANGE_DEG;
+        if (servoPosition >= SERVO_MAX_POS && target > SERVO_MAX_POS) return (target - SERVO_MAX_POS) * SERVO_RANGE_DEG;
+        return 0;
+    }
+
+    /**
+     * True once the tag has stayed more than GO_AROUND_DEG past the end the turret is pressed against
+     * for GO_AROUND_SEC, if the turret can reach the same direction the other way around (one full
+     * turn away), which with 360 degrees of travel it always can.
+     */
+    private boolean shouldGoAround(double dt) {
+        double past = degreesPastTheEnd();
+        double travelDeg = (SERVO_MAX_POS - SERVO_MIN_POS) * SERVO_RANGE_DEG;
+        if (past > GO_AROUND_DEG && 360.0 - past <= travelDeg) pastTheEndSec += dt;
+        else pastTheEndSec = 0;
+        return pastTheEndSec >= GO_AROUND_SEC;
+    }
+
+    /** Back to Section 1, sweeping to the other side of the travel, ignoring tags until the middle. */
+    private void goAroundTheOtherWay() {
+        searchDirection = servoPosition <= SERVO_MIN_POS ? +1 : -1;
+        goingAround = true;
+        pastTheEndSec = 0;
+        followedTagId = NO_TAG;
+        clearFilter();
+        section = Section.SEARCH;
+    }
+
+    private void clearFilter() {
+        recentTx.clear();
+        recentMedians.clear();
+        lastFrameTime = Double.NaN;   // so the current camera frame can start the filter again
+    }
+
     /** Back to Section 1, sweeping first toward the side where the tag was last seen. */
     private void goBackToSearch() {
         boolean lastSeenOnRight = lastTx > 0;
         searchDirection = (lastSeenOnRight == HIGHER_POSITION_TURNS_RIGHT) ? +1 : -1;
         followedTagId = NO_TAG;
+        goingAround = false;
+        clearFilter();   // the next tag starts the filter fresh
         section = Section.SEARCH;
     }
 
@@ -625,7 +757,7 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         } else if (tag == null) {
             telemetry.addData("tx", "tag not in view");
         } else {
-            telemetry.addData("tx", txText(tag.getTargetXDegrees()));
+            telemetry.addData("tx", "%s (this frame %.1f)", txText(steadyTx), tag.getTargetXDegrees());
         }
 
         telemetry.addData("Turret", turretText());
@@ -662,15 +794,13 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         telemetry.update();
     }
 
-    /** Where the turret points, worked out from the servo position: "62 deg left (servo 0.612)". */
+    /** How far the turret has turned from its start: "245 of 360 deg from start (servo 0.763)". */
     private String turretText() {
-        double degreesRight = (servoPosition - SERVO_START_POS) * SERVO_RANGE_DEG;
-        if (!HIGHER_POSITION_TURNS_RIGHT) degreesRight = -degreesRight;
-
-        String where = Math.abs(degreesRight) < 0.5 ? "straight ahead"
-                : String.format("%.0f deg %s", Math.abs(degreesRight), degreesRight > 0 ? "right" : "left");
-        boolean atLimit = servoPosition <= SERVO_MIN_POS || servoPosition >= SERVO_MAX_POS;
-        return String.format("%s%s (servo %.3f)", where, atLimit ? ", at the limit" : "", servoPosition);
+        double fromStart = Math.abs(servoPosition - SERVO_START_POS) * SERVO_RANGE_DEG;
+        double travel = (SERVO_MAX_POS - SERVO_MIN_POS) * SERVO_RANGE_DEG;
+        String end = servoPosition <= SERVO_MIN_POS ? ", at the start"
+                : servoPosition >= SERVO_MAX_POS ? ", at the far end" : "";
+        return String.format("%.0f of %.0f deg from start%s (servo %.3f)", fromStart, travel, end, servoPosition);
     }
 
     private static String txText(double txDegrees) {
