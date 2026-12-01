@@ -15,7 +15,7 @@ import java.util.List;
 /*
  * Limelight 3A on a servo: find AprilTag 35 or 36, center the camera on it, and stay locked on.
  *
- * The Limelight is mounted on a servo that turns it left and right. The program runs in three
+ * The Limelight is on a turret that a servo turns left and right. The program runs in three
  * sections, and the Driver Station shows which one is running:
  *
  *   SECTION 1 - SEARCH   The servo slowly sweeps the camera back and forth until the Limelight
@@ -37,16 +37,18 @@ import java.util.List;
  *
  * Robot Configuration:
  *   - Limelight 3A (plugged into USB, listed with the webcams)        name: "limelight"
- *   - Standard position servo (not continuous rotation) that turns
- *     the Limelight, on a servo port, type Servo                      name: "camServo"
+ *   - goBILDA 5-turn servo, in servo mode (not continuous), that
+ *     turns the turret, on a servo port, type Servo                   name: "camServo"
  *   - goBILDA RGB Indicator Light, on a servo port, type Servo        name: "rgbLight"
  *
  * Limelight pipeline (set up in the Limelight web interface):
  *   - PIPELINE_INDEX must be an AprilTag pipeline (family 36h11)
  *
  * Before the first run, check the "Camera servo" settings below:
- *   - SERVO_MIN_POS / SERVO_MAX_POS: the servo sweeps this whole range in Section 1. Narrow it
- *     if the Limelight's cable gets pulled tight or the camera hits something.
+ *   - With the gears apart, press Init so the servo goes to SERVO_START_POS (0.5, the middle of
+ *     its 5 turns), then mesh the gears with the turret pointing straight ahead.
+ *   - TURRET_LIMIT_DEG: the turret sweeps this far each way from straight ahead in Section 1,
+ *     and tracking stops there. Lower it if the Limelight's cable gets pulled tight.
  *   - HIGHER_POSITION_TURNS_RIGHT: if the camera turns AWAY from the tag in Section 2 (the
  *     Driver Station flips between Section 1 and 2 and never reaches 3), flip it.
  *
@@ -74,15 +76,27 @@ public class LimelightTagLock extends LinearOpMode {
     // =========================
     // Camera servo
     // =========================
-    private static final double SERVO_MIN_POS   = 0.0;   // ends of the sweep
-    private static final double SERVO_MAX_POS   = 1.0;
-    private static final double SERVO_START_POS = 0.5;   // where the servo goes when you press Init
-
-    // Degrees the camera turns when the servo goes from position 0.0 to 1.0.
-    // The servo turns 270 degrees (a goBILDA 300-degree servo on the SDK's default 600-2400 us
-    // range), and its 60-tooth gear drives the 176-tooth turret gear: 270 * 60 / 176 = about 92.
+    // Degrees the turret turns when the servo goes from position 0.0 to 1.0. The servo is a
+    // goBILDA 2000 Series 5-Turn Dual Mode Servo in servo mode: it turns 0.9 degrees per
+    // microsecond of pulse, so the SDK's default 600-2400 us range turns it 1800 * 0.9 = 1620
+    // degrees (4.5 turns). Its 60-tooth gear drives the 176-tooth turret gear:
+    // 1620 * 60 / 176 = about 552 degrees of turret.
     // It turns the speeds below (in degrees) into servo movement, so close is good enough.
-    private static final double SERVO_RANGE_DEG = 270.0 * 60.0 / 176.0;
+    private static final double SERVO_RANGE_DEG = 1620.0 * 60.0 / 176.0;
+
+    // Servo position with the turret pointing straight ahead (0.5 = the middle of the 5 turns).
+    // The servo goes here when you press Init, and the search sweeps around it.
+    private static final double SERVO_START_POS = 0.5;
+
+    // Farthest the turret may turn each way from straight ahead. The search sweeps between these
+    // limits and tracking stops at them. The servo could turn the turret about 276 degrees each
+    // way; 180 lets it point in any direction while twisting the Limelight's cable at most half
+    // a turn each way. Lower it if the cable gets pulled tight.
+    private static final double TURRET_LIMIT_DEG = 180.0;
+
+    // Ends of the sweep, as servo positions (worked out from the settings above)
+    private static final double SERVO_MIN_POS = Math.max(0.0, SERVO_START_POS - TURRET_LIMIT_DEG / SERVO_RANGE_DEG);
+    private static final double SERVO_MAX_POS = Math.min(1.0, SERVO_START_POS + TURRET_LIMIT_DEG / SERVO_RANGE_DEG);
 
     // true: a higher servo position turns the camera to the right (seen from behind the camera).
     // false on the turret, because the servo gear and the turret gear turn opposite ways.
@@ -91,7 +105,9 @@ public class LimelightTagLock extends LinearOpMode {
     // =========================
     // Section 1: search
     // =========================
-    private static final double SEARCH_SPEED_DEG_PER_SEC = 30.0;   // sweep speed. Slower = less blur
+    // Turret sweep speed. At 60, a sweep from one turret limit to the other (360 degrees) takes
+    // 6 seconds. Slower = less motion blur: lower it if the camera sweeps past a tag without seeing it.
+    private static final double SEARCH_SPEED_DEG_PER_SEC = 60.0;
 
     // =========================
     // Sections 2 and 3: align and stay locked
@@ -102,7 +118,8 @@ public class LimelightTagLock extends LinearOpMode {
     private static final double TRACK_GAIN = 5.0;
 
     // tx this close to zero counts as zero. A servo cannot hold exactly 0.00 degrees.
-    // If the servo twitches while locked, or Section 2 never hands over to Section 3, raise this.
+    // If the servo twitches while locked, or Section 2 never hands over to Section 3, raise this
+    // to 1.0: the 5-turn servo's smallest step is about 1.2 degrees of turret (its 4 us deadband).
     private static final double ON_TARGET_DEG = 0.5;
 
     // Section 2 hands over to Section 3 once tx has stayed at zero for this long
@@ -376,10 +393,20 @@ public class LimelightTagLock extends LinearOpMode {
             telemetry.addData("tx", txText(tag.getTargetXDegrees()));
         }
 
-        boolean atEndOfTravel = servoPosition <= SERVO_MIN_POS || servoPosition >= SERVO_MAX_POS;
-        telemetry.addData("Servo position", atEndOfTravel ? "%.3f (end of travel)" : "%.3f", servoPosition);
+        telemetry.addData("Turret", turretText());
         telemetry.addData("Light", lightText());
         telemetry.update();
+    }
+
+    /** Where the turret points, worked out from the servo position: "62 deg left (servo 0.612)". */
+    private String turretText() {
+        double degreesRight = (servoPosition - SERVO_START_POS) * SERVO_RANGE_DEG;
+        if (!HIGHER_POSITION_TURNS_RIGHT) degreesRight = -degreesRight;
+
+        String where = Math.abs(degreesRight) < 0.5 ? "straight ahead"
+                : String.format("%.0f deg %s", Math.abs(degreesRight), degreesRight > 0 ? "right" : "left");
+        boolean atLimit = servoPosition <= SERVO_MIN_POS || servoPosition >= SERVO_MAX_POS;
+        return String.format("%s%s (servo %.3f)", where, atLimit ? ", at the limit" : "", servoPosition);
     }
 
     private static String txText(double txDegrees) {
