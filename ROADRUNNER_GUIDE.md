@@ -1,0 +1,385 @@
+# Road Runner + MeepMeep guide
+
+How to tune Road Runner on our mecanum robot (goBILDA Pinpoint + two 4-bar odometry pods), preview
+paths with MeepMeep, and write autos with Road Runner.
+
+**Read each step all the way through before doing it.** A step done halfway usually breaks the next
+one. The full tuning takes a couple of hours.
+
+| Link (laptop on the robot's Wi-Fi) | What it is |
+|---|---|
+| http://192.168.43.1:8080/dash | FTC Dashboard: live graphs, settings, field view |
+| http://192.168.43.1:8080/tuning/forward-ramp.html | Step 4 results |
+| http://192.168.43.1:8080/tuning/lateral-ramp.html | Step 5 results |
+| http://192.168.43.1:8080/tuning/dead-wheel-angular-ramp.html | Step 6 results |
+| https://rr.brott.dev/docs/v1-0/tuning/ | Official Road Runner tuning docs (this guide follows them) |
+
+## What's in the project
+
+`TeamCode/...` below means `TeamCode/src/main/java/org/firstinspires/ftc/teamcode`.
+
+| File | What it's for |
+|---|---|
+| [`TeamCode/.../MecanumDrive.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/MecanumDrive.java) | Drive code and most tuning numbers (`Params` at the top) |
+| [`TeamCode/.../PinpointLocalizer.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/PinpointLocalizer.java) | Reads the Pinpoint. Pod positions and directions live here |
+| [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes (`TuningOpModes.java` adds the ones that come from the library) |
+| [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus our shooter and intake |
+| [`MeepMeepTesting/`](MeepMeepTesting/src/main/java/com/example/meepmeeptesting/MeepMeepTesting.java) | Path previewer that runs on your laptop |
+
+We use the official Road Runner 1.0 libraries: `road-runner-ftc 0.1.25`, `core`/`actions 1.0.1`, and
+FTC Dashboard `0.4.16` (see `TeamCode/build.gradle`).
+
+---
+
+## 1. Before tuning
+
+### Robot configuration
+
+Names in the robot configuration (Driver Station > Configure Robot) must match exactly. These are the
+names our other op modes already use:
+
+| Device | Config name |
+|---|---|
+| Drive motors | `motorFrontLeft`, `motorFrontRight`, `motorBackLeft`, `motorBackRight` |
+| Pinpoint (I2C bus, type **goBILDA® Pinpoint Odometry Computer**) | `pinpoint` |
+
+### Hardware checklist
+
+- Pinpoint mounted flat, **sticker and ports facing up**.
+- Forward-rolling pod (parallel) in the Pinpoint's **X** port. Sideways-rolling pod (perpendicular) in **Y**.
+- Hub firmware 1.8.2 or newer (Road Runner stops with an error otherwise; update with the REV Hardware Client).
+- A charged battery, and a few tiles of open floor.
+- **Keep the robot still when you press INIT.** The Pinpoint recalibrates its gyro at INIT.
+
+### Which end is the front?
+
+**Road Runner's front is the end with `motorFrontLeft` and `motorFrontRight`.** Every Road Runner
+"forward", path, and +x uses that end.
+
+Our TeleOp (`RobotStructure`) drives with the *other* end as forward. That's OK, the two don't have to
+match. Just remember that in the Road Runner test op modes, pushing the stick forward drives toward the
+`motorFront` end. If you'd rather make Road Runner's front match TeleOp, do
+[Flip Road Runner's front](#flip-road-runners-front-optional) **before** tuning.
+
+---
+
+## 2. Tuning, step by step
+
+How it works:
+
+- The tuning op modes are in the **TeleOp** list on the Driver Station, in group `quickstart`.
+- **Skip** `LateralPushTest` (it's for robots without odometry pods) and the four `OTOS...` op modes (those are for a different sensor).
+- The numbers go in two places: `Params` in `MecanumDrive.java`, and `Params` in `PinpointLocalizer.java`.
+  After editing, deploy again (run menu on **TeamCode**, then ▶).
+- Shortcut: in the Dashboard's **Configuration** panel you can change `MecanumDrive > PARAMS` values
+  without redeploying. The next op mode you run uses them. Dashboard changes are **lost when the robot
+  restarts**, so copy the final numbers into the code.
+
+### Step 1: `MecanumMotorDirectionDebugger` (motor names and directions)
+
+Put the robot on a box so the wheels are off the ground. Press START, then hold each button:
+
+| Button (Xbox / PlayStation) | Wheel that should spin |
+|---|---|
+| X / ▢ | front left |
+| Y / Δ | front right |
+| B / ○ | back right |
+| A / ✕ | back left |
+
+"Front" is Road Runner's front (the `motorFront` end). Each wheel must spin **forward**, the way it
+turns when the robot drives toward the front.
+
+- **Wrong wheel spins:** the config names don't match where the motors really are. Fix the names in the
+  robot configuration.
+- **Right wheel, wrong direction:** in the `MecanumDrive` constructor, flip that motor's
+  `setDirection(...)` (`REVERSE` <-> `FORWARD`).
+
+### Step 2: `DeadWheelDirectionDebugger` (pod directions)
+
+Robot on the floor. Press START and push the robot by hand:
+
+- Push it **forward**: the number under "Parallel Dead Wheels" must go **up**.
+- Push it **left**: the number under "Perpendicular Dead Wheels" must go **up**.
+
+If one goes down, flip it in `PinpointLocalizer.java`: `initialParDirection` is the forward pod,
+`initialPerpDirection` the sideways pod (`FORWARD` <-> `REVERSED`). If a number doesn't change at all,
+check that pod's cable and the X/Y ports.
+
+**Then run `LocalizationTest`** and drive with gamepad 1 (left stick drives, right stick turns). On the
+telemetry:
+
+- Drive forward: `x` goes up.
+- Strafe left: `y` goes up.
+- Turn left (counter-clockwise): `heading (deg)` goes up. If it goes down, the Pinpoint is probably
+  mounted upside down.
+
+### Step 3: `ForwardPushTest` (check `inPerTick`)
+
+`inPerTick` already holds the goBILDA 4-bar pod's spec value (0.0019790), so this step is only a check.
+
+Line the robot up with a tile seam, press START, and push it straight forward **96 inches (4 tiles)**.
+The motors are unlocked so the wheels roll freely. Read "ticks traveled".
+
+- Expect about **48,500 ticks** for 96 inches. `inPerTick` = inches ÷ ticks.
+- Within about 1% of the spec value: keep the spec value. Way off: check the pod cables and that the pods
+  are 4-bar pods.
+
+### Step 4: `ForwardRampLogger` (`kS`, `kV`)
+
+The robot drives forward, getting faster the whole time, so give it as long a runway as you can.
+Press START, and press STOP **before it hits anything**. Telemetry stays blank; the data is saved to a file.
+
+On the laptop, open **forward-ramp.html** (link at the top) and click **Latest**. You get a scatter of
+points and a red best-fit line.
+
+- To remove stray points, drag a box around them and press `e` (or click *exclude*). To bring points back, select them and press `i`.
+- Keep going until the red line follows the main trend.
+- Copy `kS` and `kV` into `MecanumDrive` `Params`.
+
+### Step 5: `LateralRampLogger` (`lateralInPerTick`)
+
+Same idea, but the robot **strafes left**, so clear space on its left. Then open **lateral-ramp.html**
+and click **Latest**. The slope it shows is `lateralInPerTick`; put it in `MecanumDrive` `Params`. A flat
+part at the start of the plot is normal.
+
+### Step 6: `AngularRampLogger` (`trackWidthTicks` and pod positions)
+
+The robot spins in place, faster and faster. Clear the area around it. Then open
+**dead-wheel-angular-ramp.html** and click **Latest**.
+
+1. Type the `kS` and `kV` from Step 4 into the boxes and click **update**. These must be right, or the
+   track width will be wrong.
+2. Using the same box-and-`e` cleanup:
+   - "track width" goes in `trackWidthTicks` in `MecanumDrive`.
+   - The pod position results go in `parYTicks` and `perpXTicks` in `PinpointLocalizer`.
+3. **There are several plots. Scroll down so you don't miss any.**
+
+The starting values came from the team's January measurements: `parYTicks = -3123.4` (forward pod
+157 mm right of center) and `perpXTicks = 298.4` (sideways pod 15 mm in front of center). The
+measured values should have the same signs and roughly the same sizes.
+
+**Check:** run `LocalizationTest` again and spin the robot in place a few times. `x` and `y` should stay
+within an inch or two of where they started. If the robot on the Dashboard field circles around while
+the real robot spins in place, the pod positions are off.
+
+### Step 7: `ManualFeedforwardTuner` (`kA`, and fine-tuning `kS`/`kV`)
+
+The robot drives forward and back **64 inches** over and over, so clear about 6 ft. In the Dashboard,
+graph `vref` (the speed it wants) and `v0` (the speed it actually has).
+
+- Set `kA` to `0.0000001` and multiply by 10 until the plot starts to change, then adjust until the two
+  lines match as closely as you can.
+- `v0` above or below `vref` while cruising: nudge `kV`. Starts moving late: nudge `kS`.
+- There's no correction yet, so the robot drifts. Press **Y / Δ** to pause and drive it back by hand,
+  then **B / ○** to resume.
+
+Copy the final `kS`, `kV`, `kA` into the code.
+
+### Step 8: `ManualFeedbackTuner` (correction gains)
+
+The robot drives the same 64 inches back and forth, now correcting itself. In the Dashboard, under
+`MecanumDrive > PARAMS`:
+
+- Tune `axialGain` (front/back), `lateralGain` (sideways), and `headingGain` (rotation), one at a time.
+- Start each around **1**. Raise it until the robot corrects quickly without shaking.
+- Push and twist the robot while it runs to check that it recovers.
+- Leave the three `...VelGain` values at 0.
+
+Copy the final gains into the code.
+
+### Step 9: `SplineTest` (final check)
+
+The robot drives a curve to (30, 30), then to (0, 60). It needs about 4 ft of room ahead and 6 ft to the
+left. It should end **60 inches to the left of where it started, facing the opposite way**. If it does,
+and the Dashboard path matches, tuning is done.
+
+### Step 10: `RR Example Auto`
+
+This one is in the **Autonomous** list. Clear about 5 ft in front of the robot and 4 ft to its left. It
+drives, shoots, picks up with the intake, shoots again, and parks with a curve. Telemetry shows where it
+thinks it ended. Check that with a tape measure.
+
+**After any big robot change** (weight added or removed, new motors or wheels, pods moved), redo the
+steps the change affects.
+
+---
+
+## 3. MeepMeep: preview paths on your laptop
+
+MeepMeep draws a path and plays it, so you can plan an auto without the robot.
+
+1. Open the project in Android Studio and let Gradle sync.
+2. In the run menu at the top (where it says **TeamCode**), choose **MeepMeep**, then click ▶. The first
+   run downloads MeepMeep, so you need internet.
+3. A window plays the path from `MeepMeepTesting.java` on a loop.
+   - Drag the bar at the bottom to scrub.
+   - Hover over the field and press **C** to copy that spot's `x, y` (inches).
+4. Change the path, run again, repeat.
+5. **Switch the run menu back to TeamCode before deploying to the robot.**
+
+No **MeepMeep** in the menu? Use *File > Sync Project with Gradle Files*. Or open `MeepMeepTesting.java`
+and click the green ▶ next to `public static void main`.
+
+**Moving a path to the robot:** the code between `PATH START` and `PATH END` is identical in
+`MeepMeepTesting.java` and `RoadRunnerExampleAuto.java`, so copy it straight across. In MeepMeep,
+`shooter` and `intake` are stand-ins that only take time.
+
+**After tuning:** update `setConstraints(...)` in `MeepMeepTesting.java` with `maxWheelVel`,
+`maxProfileAccel`, `maxAngVel`, `maxAngAccel`, and the track width in inches
+(`trackWidthTicks` × `inPerTick`). Then the preview's timing roughly matches the robot.
+
+MeepMeep 0.1.7 only has field pictures up to the 2025-26 season, so it shows a plain grid. The axis
+numbers are inches, and the grid squares are 18 inches.
+
+---
+
+## 4. Writing autos with Road Runner
+
+**Units and directions:** inches; angles in radians (`Math.toRadians(90)`). +x is forward, +y is left,
+and angles go counter-clockwise.
+
+The pattern (see `RoadRunnerExampleAuto.java` for the full version):
+
+```java
+MecanumDrive drive = new MecanumDrive(hardwareMap, START_POSE);
+
+Action path = drive.actionBuilder(START_POSE)   // build BEFORE waitForStart()
+        .lineToX(24)
+        .stopAndAdd(shooter.shoot())
+        .strafeTo(new Vector2d(24, 24))
+        .build();
+
+waitForStart();
+Actions.runBlocking(path);
+```
+
+### Path commands
+
+| Command | What the robot does |
+|---|---|
+| `.strafeTo(new Vector2d(x, y))` | Straight line to the point, without turning |
+| `.strafeToLinearHeading(new Vector2d(x, y), heading)` | Straight line to the point, turning to `heading` on the way |
+| `.lineToX(x)` / `.lineToY(y)` | Keep going in the direction it's already moving until x (or y) is reached |
+| `.splineTo(new Vector2d(x, y), dir)` | Smooth curve to the point, facing the way it drives, arriving moving in direction `dir` |
+| `.splineToLinearHeading(new Pose2d(x, y, heading), dir)` | Smooth curve, turning to `heading` |
+| `.splineToConstantHeading(new Vector2d(x, y), dir)` | Smooth curve without turning (mecanum only) |
+| `.turn(Math.toRadians(90))` / `.turnTo(heading)` | Turn in place (by an amount / to a heading) |
+| `.setTangent(dir)` | Which direction to start moving for the next curve |
+| `.setReversed(true)` | Drive the next curves backwards |
+| `.waitSeconds(s)` | Stop and wait |
+| `.stopAndAdd(action)` | Stop, run the action, wait for it to finish |
+| `.afterTime(s, action)` | Start the action `s` seconds into the next move, without stopping |
+| `.afterDisp(in, action)` | Start the action after driving `in` inches of the next move |
+| `.build()` | Finish; gives you one `Action` |
+
+Slow one piece down: `.strafeTo(new Vector2d(30, 36), new TranslationalVelConstraint(10))` (10 in/s).
+
+### Mechanisms are Actions too
+
+| Action | Use |
+|---|---|
+| `new InstantAction(() -> servo.setPosition(0.5))` | Do something once |
+| `new SleepAction(0.5)` | Wait 0.5 s |
+| `new SequentialAction(a, b, c)` | One after another |
+| `new ParallelAction(a, b)` | At the same time; done when all are done |
+| A class that `implements Action` | Anything that takes time: `run()` returns `true` to keep going, `false` when done |
+
+**Never call `sleep()` or loop with `while` inside an Action.** It freezes everything, including path
+following. `WaitUntilAtSpeed` in the example auto shows the right way.
+
+### Common mistakes
+
+- `lineToX`/`lineToY` keep going in the direction the robot is *already moving*. They do not aim at a
+  point. To go to a point, use `strafeTo`.
+- A spline starts out moving in the direction of the previous move. Put `.setTangent(...)` before it to choose.
+- Every `actionBuilder(pose)` must start where the robot really is. One long chain, like the example,
+  avoids that mistake.
+- Build paths before `waitForStart()`, not after.
+
+### Field coordinates (when you're ready)
+
+The example uses `(0, 0, 0)` = "wherever the robot starts". For real autos, measure everything from the
+**field center**: the field runs from -72 to +72 inches on each axis, and tiles are 24 inches. Check the
+game manual for which way +x and +y point this season. Set `START_POSE` to where you place the robot
+(same value in MeepMeep and the auto), and every path then shares one map of the field.
+
+---
+
+## 5. Troubleshooting
+
+| Problem | Likely cause |
+|---|---|
+| Error at INIT: can't find `pinpoint` / a motor | Config name doesn't match (section 1) |
+| Can't find `pinpoint`, but the name is right | In Configure Robot, set its type to **goBILDA® Pinpoint Odometry Computer** (the old Road Runner fork had its own Pinpoint type, which is gone) |
+| Error about outdated firmware | Update the hub firmware to 1.8.2 or newer |
+| Robot doesn't move in Steps 7-10 or the example auto | `kS`/`kV` still 0 (Step 4 not done) |
+| `x` goes down when pushing forward | Flip `initialParDirection` (Step 2) |
+| `y` goes down when pushing left | Flip `initialPerpDirection` (Step 2) |
+| Heading goes the wrong way | Pinpoint mounted upside down |
+| Spinning in place moves the Dashboard robot in a circle | Pod positions off: redo Step 6 with correct `kS`/`kV` |
+| Robot shakes or wobbles at the end of a path | A gain is too high (Step 8) |
+| Paths consistently too short or too long | `inPerTick` (Step 3) or `kV` (Steps 4 and 7) |
+| Turns too far or not far enough | `trackWidthTicks` (Step 6) |
+| Dashboard pages don't load | Laptop isn't on the robot's Wi-Fi, or the robot app isn't running |
+
+Still stuck? The tuning pages have a **Download** button. Keep that file and the robot logs
+(http://192.168.43.1:8080/logs) when asking for help (for example in the FTC Discord's Road Runner channel).
+
+---
+
+## Flip Road Runner's front (optional)
+
+Only do this if you want Road Runner's front to be the `motorBack` end, to match TeleOp. Do it before
+tuning, then do every tuning step.
+
+In the `MecanumDrive` constructor:
+
+```java
+leftFront = hardwareMap.get(DcMotorEx.class, "motorBackRight");
+leftBack = hardwareMap.get(DcMotorEx.class, "motorFrontRight");
+rightBack = hardwareMap.get(DcMotorEx.class, "motorFrontLeft");
+rightFront = hardwareMap.get(DcMotorEx.class, "motorBackLeft");
+// ...
+leftFront.setDirection(DcMotorSimple.Direction.REVERSE);  // motorBackRight
+leftBack.setDirection(DcMotorSimple.Direction.REVERSE);   // motorFrontRight
+rightBack.setDirection(DcMotorSimple.Direction.FORWARD);  // motorFrontLeft
+rightFront.setDirection(DcMotorSimple.Direction.FORWARD); // motorBackLeft
+```
+
+In `PinpointLocalizer`, flip both pod directions (`initialParDirection = FORWARD`,
+`initialPerpDirection = REVERSED`) and the signs of the starting pod positions
+(`parYTicks = 3123.4`, `perpXTicks = -298.4`). Then confirm everything with Steps 1 and 2.
+
+---
+
+## If you update the FTC SDK
+
+This project is on FTC SDK **10.2**, which has no built-in Pinpoint driver, so we use our own copy
+(`TeamCode/.../GoBildaPinpointDriver.java`). SDK 10.3 and newer include the driver, and two drivers would
+clash. If you update the SDK:
+
+1. Delete `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/GoBildaPinpointDriver.java`, and the
+   unused stray copy `TeamCode/GoBildaPinpointDriver.java`.
+2. Wherever the build complains (`PinpointLocalizer`, `tuning/TuningOpModes`, `botAutonomous*`,
+   `PinpointPrintOnly`), import `com.qualcomm.hardware.gobilda.GoBildaPinpointDriver` instead.
+3. Re-check the Pinpoint in the robot configuration.
+
+Road Runner FTC 0.1.25 needs SDK 10.0 or newer. It hasn't been tested on this robot with SDK 11 or 12.
+
+---
+
+## What changed on this branch
+
+- **Road Runner:** replaced the old community fork (j5155's localization quickstart, no longer
+  maintained) with the official Road Runner quickstart files and libraries. Pinpoint support now comes
+  from the official `PinpointLocalizer`.
+- **Tuning numbers reset:** the old `MecanumDrive` numbers were from another team's robot. Everything now
+  starts at the official defaults, except `inPerTick` (pod spec) and the pod positions and directions
+  (from the team's January setup).
+- **Removed** the old fork's drive classes and tuners (`AbsoluteLocalizerDrive`, `PinpointDrive`,
+  `SparkFunOTOSDrive`, `OctoQuadDrive`, ...). Nothing else used them, and they only worked with the old fork.
+- **Added** MeepMeep (`MeepMeepTesting/`, plus the `MeepMeep` run configuration in `.run/`), the example
+  auto, and this guide.
+- **Restored `opmodes/ShooterRpmTable.java`.** It was deleted on Dec 1, but
+  `LimelightTagLockAutoRpm.java` still uses it, so the project didn't compile. If you meant to remove
+  auto-RPM, delete `LimelightTagLockAutoRpm.java` too and the build will still work.
