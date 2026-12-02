@@ -1,0 +1,31 @@
+//
+// build.gradle in MeepMeepTesting
+//
+// MeepMeep draws Road Runner paths on a field so you can plan autos on your laptop, without the robot.
+// This module runs on your computer only - it is never put on the Control Hub.
+//
+// How to run it: pick "MeepMeep" in Android Studio's run menu (next to the green Run arrow) and click Run.
+// Switch the menu back to "TeamCode" before deploying to the robot. See ROADRUNNER_GUIDE.md.
+//
+
+plugins {
+    id 'java-library'
+    id 'application'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+application {
+    mainClass = 'com.example.meepmeeptesting.MeepMeepTesting'
+}
+
+repositories {
+    maven { url = 'https://maven.brott.dev/' }
+}
+
+dependencies {
+    implementation 'com.acmerobotics.roadrunner:MeepMeep:0.1.7'
+}
