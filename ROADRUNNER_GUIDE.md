@@ -22,7 +22,7 @@ one. The full tuning takes a couple of hours.
 |---|---|
 | [`TeamCode/.../MecanumDrive.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/MecanumDrive.java) | Drive code and most tuning numbers (`Params` at the top) |
 | [`TeamCode/.../PinpointLocalizer.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/PinpointLocalizer.java) | Reads the Pinpoint. Pod positions and directions live here |
-| [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes (`TuningOpModes.java` adds the ones that come from the library) |
+| [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes, set up for the Pinpoint and our two pods only (`TuningOpModes.java` lists them in order) |
 | [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus our shooter and intake |
 | [`MeepMeepTesting/`](MeepMeepTesting/src/main/java/com/example/meepmeeptesting/MeepMeepTesting.java) | Path previewer that runs on your laptop |
 
@@ -67,15 +67,18 @@ match. Just remember that in the Road Runner test op modes, pushing the stick fo
 
 How it works:
 
-- The tuning op modes are in the **TeleOp** list on the Driver Station, in group `quickstart`.
-- **Skip** `LateralPushTest` (it's for robots without odometry pods) and the four `OTOS...` op modes (those are for a different sensor).
+- The tuning op modes are in the **TeleOp** list on the Driver Station, in group `RR Tuning`. Each name
+  starts with its step number (`1 MecanumMotorDirectionDebugger`, `2 DeadWheelDirectionDebugger`, ...).
+- They're set up for exactly our hardware: the goBILDA Pinpoint with two goBILDA 4-bar pods. Only the
+  steps we need are on the list (no OctoQuad, OTOS, or drive-motor-encoder tuners).
+- "Dead wheels" in the tuners' messages means our odometry pods.
 - The numbers go in two places: `Params` in `MecanumDrive.java`, and `Params` in `PinpointLocalizer.java`.
   After editing, deploy again (run menu on **TeamCode**, then ▶).
 - Shortcut: in the Dashboard's **Configuration** panel you can change `MecanumDrive > PARAMS` values
   without redeploying. The next op mode you run uses them. Dashboard changes are **lost when the robot
   restarts**, so copy the final numbers into the code.
 
-### Step 1: `MecanumMotorDirectionDebugger` (motor names and directions)
+### Step 1: `1 MecanumMotorDirectionDebugger` (motor names and directions)
 
 Put the robot on a box so the wheels are off the ground. Press START, then hold each button:
 
@@ -94,7 +97,7 @@ turns when the robot drives toward the front.
 - **Right wheel, wrong direction:** in the `MecanumDrive` constructor, flip that motor's
   `setDirection(...)` (`REVERSE` <-> `FORWARD`).
 
-### Step 2: `DeadWheelDirectionDebugger` (pod directions)
+### Step 2: `2 DeadWheelDirectionDebugger` (pod directions)
 
 Robot on the floor. Press START and push the robot by hand:
 
@@ -105,7 +108,7 @@ If one goes down, flip it in `PinpointLocalizer.java`: `initialParDirection` is 
 `initialPerpDirection` the sideways pod (`FORWARD` <-> `REVERSED`). If a number doesn't change at all,
 check that pod's cable and the X/Y ports.
 
-**Then run `LocalizationTest`** and drive with gamepad 1 (left stick drives, right stick turns). On the
+**Then run `2b LocalizationTest`** and drive with gamepad 1 (left stick drives, right stick turns). On the
 telemetry:
 
 - Drive forward: `x` goes up.
@@ -113,7 +116,7 @@ telemetry:
 - Turn left (counter-clockwise): `heading (deg)` goes up. If it goes down, the Pinpoint is probably
   mounted upside down.
 
-### Step 3: `ForwardPushTest` (check `inPerTick`)
+### Step 3: `3 ForwardPushTest` (check `inPerTick`)
 
 `inPerTick` already holds the goBILDA 4-bar pod's spec value (0.0019790), so this step is only a check.
 
@@ -124,7 +127,7 @@ The motors are unlocked so the wheels roll freely. Read "ticks traveled".
 - Within about 1% of the spec value: keep the spec value. Way off: check the pod cables and that the pods
   are 4-bar pods.
 
-### Step 4: `ForwardRampLogger` (`kS`, `kV`)
+### Step 4: `4 ForwardRampLogger` (`kS`, `kV`)
 
 The robot drives forward, getting faster the whole time, so give it as long a runway as you can.
 Press START, and press STOP **before it hits anything**. Telemetry stays blank; the data is saved to a file.
@@ -136,13 +139,13 @@ points and a red best-fit line.
 - Keep going until the red line follows the main trend.
 - Copy `kS` and `kV` into `MecanumDrive` `Params`.
 
-### Step 5: `LateralRampLogger` (`lateralInPerTick`)
+### Step 5: `5 LateralRampLogger` (`lateralInPerTick`)
 
 Same idea, but the robot **strafes left**, so clear space on its left. Then open **lateral-ramp.html**
 and click **Latest**. The slope it shows is `lateralInPerTick`; put it in `MecanumDrive` `Params`. A flat
 part at the start of the plot is normal.
 
-### Step 6: `AngularRampLogger` (`trackWidthTicks` and pod positions)
+### Step 6: `6 AngularRampLogger` (`trackWidthTicks` and pod positions)
 
 The robot spins in place, faster and faster. Clear the area around it. Then open
 **dead-wheel-angular-ramp.html** and click **Latest**.
@@ -158,11 +161,11 @@ The starting values came from the team's January measurements: `parYTicks = -312
 157 mm right of center) and `perpXTicks = 298.4` (sideways pod 15 mm in front of center). The
 measured values should have the same signs and roughly the same sizes.
 
-**Check:** run `LocalizationTest` again and spin the robot in place a few times. `x` and `y` should stay
+**Check:** run `2b LocalizationTest` again and spin the robot in place a few times. `x` and `y` should stay
 within an inch or two of where they started. If the robot on the Dashboard field circles around while
 the real robot spins in place, the pod positions are off.
 
-### Step 7: `ManualFeedforwardTuner` (`kA`, and fine-tuning `kS`/`kV`)
+### Step 7: `7 ManualFeedforwardTuner` (`kA`, and fine-tuning `kS`/`kV`)
 
 The robot drives forward and back **64 inches** over and over, so clear about 6 ft. In the Dashboard,
 graph `vref` (the speed it wants) and `v0` (the speed it actually has).
@@ -175,7 +178,7 @@ graph `vref` (the speed it wants) and `v0` (the speed it actually has).
 
 Copy the final `kS`, `kV`, `kA` into the code.
 
-### Step 8: `ManualFeedbackTuner` (correction gains)
+### Step 8: `8 ManualFeedbackTuner` (correction gains)
 
 The robot drives the same 64 inches back and forth, now correcting itself. In the Dashboard, under
 `MecanumDrive > PARAMS`:
@@ -187,7 +190,7 @@ The robot drives the same 64 inches back and forth, now correcting itself. In th
 
 Copy the final gains into the code.
 
-### Step 9: `SplineTest` (final check)
+### Step 9: `9 SplineTest` (final check)
 
 The robot drives a curve to (30, 30), then to (0, 60). It needs about 4 ft of room ahead and 6 ft to the
 left. It should end **60 inches to the left of where it started, facing the opposite way**. If it does,
@@ -313,6 +316,7 @@ game manual for which way +x and +y point this season. Set `START_POSE` to where
 | Can't find `pinpoint`, but the name is right | In Configure Robot, set its type to **goBILDA® Pinpoint Odometry Computer** (the old Road Runner fork had its own Pinpoint type, which is gone) |
 | Error about outdated firmware | Update the hub firmware to 1.8.2 or newer |
 | Robot doesn't move in Steps 7-10 or the example auto | `kS`/`kV` still 0 (Step 4 not done) |
+| Steps 8 or 9 stop right away with "Not tuned yet" | `kV` or `trackWidthTicks` is still 0: do Steps 4 and 6 first |
 | `x` goes down when pushing forward | Flip `initialParDirection` (Step 2) |
 | `y` goes down when pushing left | Flip `initialPerpDirection` (Step 2) |
 | Heading goes the wrong way | Pinpoint mounted upside down |
@@ -378,6 +382,9 @@ Road Runner FTC 0.1.25 needs SDK 10.0 or newer. It hasn't been tested on this ro
   (from the team's January setup).
 - **Removed** the old fork's drive classes and tuners (`AbsoluteLocalizerDrive`, `PinpointDrive`,
   `SparkFunOTOSDrive`, `OctoQuadDrive`, ...). Nothing else used them, and they only worked with the old fork.
+- **Tuning programs are Pinpoint-only:** they're set up for our goBILDA Pinpoint and two 4-bar pods and
+  numbered in tuning order. Removed the quickstart's code for hardware we don't have: OTOS, two/three
+  separate pod encoders, drive-motor-encoder tracking (and the Control Hub IMU it used), and tank drive.
 - **Added** MeepMeep (`MeepMeepTesting/`, plus the `MeepMeep` run configuration in `.run/`), the example
   auto, and this guide.
 - **Restored `opmodes/ShooterRpmTable.java`.** It was deleted on Dec 1, but

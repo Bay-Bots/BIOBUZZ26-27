@@ -11,31 +11,20 @@ import com.acmerobotics.roadrunner.ftc.DeadWheelDirectionDebugger;
 import com.acmerobotics.roadrunner.ftc.DriveType;
 import com.acmerobotics.roadrunner.ftc.DriveView;
 import com.acmerobotics.roadrunner.ftc.DriveViewFactory;
-import com.acmerobotics.roadrunner.ftc.Encoder;
 import com.acmerobotics.roadrunner.ftc.EncoderGroup;
 import com.acmerobotics.roadrunner.ftc.EncoderRef;
 import com.acmerobotics.roadrunner.ftc.ForwardPushTest;
 import com.acmerobotics.roadrunner.ftc.ForwardRampLogger;
-import com.acmerobotics.roadrunner.ftc.LateralPushTest;
 import com.acmerobotics.roadrunner.ftc.LateralRampLogger;
-import com.acmerobotics.roadrunner.ftc.LazyImu;
-import com.acmerobotics.roadrunner.ftc.LynxQuadratureEncoderGroup;
 import com.acmerobotics.roadrunner.ftc.ManualFeedforwardTuner;
 import com.acmerobotics.roadrunner.ftc.MecanumMotorDirectionDebugger;
-import com.acmerobotics.roadrunner.ftc.OTOSAngularScalarTuner;
-import com.acmerobotics.roadrunner.ftc.OTOSEncoderGroup;
-import com.acmerobotics.roadrunner.ftc.OTOSHeadingOffsetTuner;
-import com.acmerobotics.roadrunner.ftc.OTOSIMU;
-import com.acmerobotics.roadrunner.ftc.OTOSLinearScalarTuner;
-import com.acmerobotics.roadrunner.ftc.OTOSPositionOffsetTuner;
 import com.acmerobotics.roadrunner.ftc.PinpointEncoderGroup;
 import com.acmerobotics.roadrunner.ftc.PinpointIMU;
 import com.acmerobotics.roadrunner.ftc.PinpointView;
-import com.qualcomm.hardware.lynx.LynxModule;
-import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManager;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeRegistrar;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
 import org.firstinspires.ftc.robotcore.internal.opmode.OpModeMeta;
@@ -43,34 +32,39 @@ import org.firstinspires.ftc.robotcore.internal.opmode.OpModeMeta;
 // 10.3+, switch this to com.qualcomm.hardware.gobilda.GoBildaPinpointDriver - see ROADRUNNER_GUIDE.md.
 import org.firstinspires.ftc.teamcode.GoBildaPinpointDriver;
 import org.firstinspires.ftc.teamcode.MecanumDrive;
-import org.firstinspires.ftc.teamcode.OTOSLocalizer;
 import org.firstinspires.ftc.teamcode.PinpointLocalizer;
-import org.firstinspires.ftc.teamcode.TankDrive;
-import org.firstinspires.ftc.teamcode.ThreeDeadWheelLocalizer;
-import org.firstinspires.ftc.teamcode.TwoDeadWheelLocalizer;
 
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
+/**
+ * Road Runner tuning op modes, set up for OUR robot only:
+ *   mecanum drive + goBILDA Pinpoint Odometry Computer + two goBILDA 4-bar odometry pods
+ *   (forward-rolling pod in the Pinpoint's X port, sideways-rolling pod in its Y port).
+ * There is no OctoQuad, OTOS, third pod, or drive-motor-encoder tracking here.
+ *
+ * On the Driver Station they're in the TeleOp list, group "RR Tuning", numbered in the order you run
+ * them. The numbers match the steps in ROADRUNNER_GUIDE.md.
+ * ("Dead wheels" in the tuners' messages means our odometry pods.)
+ */
 public final class TuningOpModes {
-    // Our robot is mecanum, so this stays MecanumDrive. All tuning op modes show up on the Driver
-    // Station under the "quickstart" group (TeleOp list).
-    public static final Class<?> DRIVE_CLASS = MecanumDrive.class;
+    public static final String GROUP = "RR Tuning";
 
-    public static final String GROUP = "quickstart";
+    // Set to true to hide all the tuning op modes (for example at competition).
     public static final boolean DISABLED = false;
 
     private TuningOpModes() {}
 
-    private static OpModeMeta metaForClass(Class<? extends OpMode> cls) {
+    private static OpModeMeta meta(String name) {
         return new OpModeMeta.Builder()
-                .setName(cls.getSimpleName())
+                .setName(name)
                 .setGroup(GROUP)
                 .setFlavor(OpModeMeta.Flavor.TELEOP)
                 .build();
     }
 
+    /** Lets the tuners read the two pods and flip their directions through the Pinpoint. */
     private static PinpointView makePinpointView(PinpointLocalizer pl) {
         return new PinpointView() {
             GoBildaPinpointDriver.EncoderDirection parDirection = pl.initialParDirection;
@@ -126,188 +120,63 @@ public final class TuningOpModes {
         };
     }
 
+    /**
+     * What the tuners see of our robot: the four mecanum motors, and the Pinpoint's two pods and gyro.
+     * The drive motors' own encoders aren't used; all position tracking comes from the Pinpoint.
+     */
+    private static DriveView makeDriveView(HardwareMap hardwareMap) {
+        MecanumDrive md = new MecanumDrive(hardwareMap, new Pose2d(0, 0, 0));
+        if (!(md.localizer instanceof PinpointLocalizer)) {
+            throw new IllegalStateException("These tuning op modes are set up for the goBILDA Pinpoint only.");
+        }
+        PinpointView pv = makePinpointView((PinpointLocalizer) md.localizer);
+
+        List<EncoderGroup> encoderGroups = Collections.singletonList(new PinpointEncoderGroup(pv));
+        List<EncoderRef> noDriveEncoders = Collections.emptyList();
+        List<EncoderRef> parallelPod = Collections.singletonList(new EncoderRef(0, 0));      // Pinpoint X port
+        List<EncoderRef> perpendicularPod = Collections.singletonList(new EncoderRef(0, 1)); // Pinpoint Y port
+
+        return new DriveView(
+                DriveType.MECANUM,
+                MecanumDrive.PARAMS.inPerTick,
+                MecanumDrive.PARAMS.maxWheelVel,
+                MecanumDrive.PARAMS.minProfileAccel,
+                MecanumDrive.PARAMS.maxProfileAccel,
+                encoderGroups,
+                Arrays.asList(md.leftFront, md.leftBack),
+                Arrays.asList(md.rightFront, md.rightBack),
+                noDriveEncoders,
+                noDriveEncoders,
+                parallelPod,
+                perpendicularPod,
+                new PinpointIMU(pv), // heading comes from the Pinpoint's own gyro
+                md.voltageSensor,
+                () -> new MotorFeedforward(MecanumDrive.PARAMS.kS,
+                        MecanumDrive.PARAMS.kV / MecanumDrive.PARAMS.inPerTick,
+                        MecanumDrive.PARAMS.kA / MecanumDrive.PARAMS.inPerTick),
+                0
+        );
+    }
+
     @OpModeRegistrar
     public static void register(OpModeManager manager) {
         if (DISABLED) return;
 
-        DriveViewFactory dvf;
-        if (DRIVE_CLASS.equals(MecanumDrive.class)) {
-            dvf = hardwareMap -> {
-                MecanumDrive md = new MecanumDrive(hardwareMap, new Pose2d(0, 0, 0));
-                LazyImu lazyImu = md.lazyImu;
+        DriveViewFactory dvf = TuningOpModes::makeDriveView;
 
-                List<EncoderGroup> encoderGroups = new ArrayList<>();
-                List<EncoderRef> leftEncs = new ArrayList<>(), rightEncs = new ArrayList<>();
-                List<EncoderRef> parEncs = new ArrayList<>(), perpEncs = new ArrayList<>();
-                if (md.localizer instanceof MecanumDrive.DriveLocalizer) {
-                    MecanumDrive.DriveLocalizer dl = (MecanumDrive.DriveLocalizer) md.localizer;
-                    encoderGroups.add(new LynxQuadratureEncoderGroup(
-                            hardwareMap.getAll(LynxModule.class),
-                            Arrays.asList(dl.leftFront, dl.leftBack, dl.rightFront, dl.rightBack)
-                    ));
-                    leftEncs.add(new EncoderRef(0, 0));
-                    leftEncs.add(new EncoderRef(0, 1));
-                    rightEncs.add(new EncoderRef(0, 2));
-                    rightEncs.add(new EncoderRef(0, 3));
-                } else if (md.localizer instanceof ThreeDeadWheelLocalizer) {
-                    ThreeDeadWheelLocalizer dl = (ThreeDeadWheelLocalizer) md.localizer;
-                    encoderGroups.add(new LynxQuadratureEncoderGroup(
-                            hardwareMap.getAll(LynxModule.class),
-                            Arrays.asList(dl.par0, dl.par1, dl.perp)
-                    ));
-                    parEncs.add(new EncoderRef(0, 0));
-                    parEncs.add(new EncoderRef(0, 1));
-                    perpEncs.add(new EncoderRef(0, 2));
-                } else if (md.localizer instanceof TwoDeadWheelLocalizer) {
-                    TwoDeadWheelLocalizer dl = (TwoDeadWheelLocalizer) md.localizer;
-                    encoderGroups.add(new LynxQuadratureEncoderGroup(
-                            hardwareMap.getAll(LynxModule.class),
-                            Arrays.asList(dl.par, dl.perp)
-                    ));
-                    parEncs.add(new EncoderRef(0, 0));
-                    perpEncs.add(new EncoderRef(0, 1));
-                } else if (md.localizer instanceof OTOSLocalizer) {
-                    OTOSLocalizer ol = (OTOSLocalizer) md.localizer;
-                    encoderGroups.add(new OTOSEncoderGroup(ol.otos));
-                    parEncs.add(new EncoderRef(0, 0));
-                    perpEncs.add(new EncoderRef(0, 1));
-                    lazyImu = new OTOSIMU(ol.otos);
-                }  else if (md.localizer instanceof PinpointLocalizer) {
-                    PinpointView pv = makePinpointView((PinpointLocalizer) md.localizer);
-                    encoderGroups.add(new PinpointEncoderGroup(pv));
-                    parEncs.add(new EncoderRef(0, 0));
-                    perpEncs.add(new EncoderRef(0, 1));
-                    lazyImu = new PinpointIMU(pv);
-                } else {
-                    throw new RuntimeException("unknown localizer: " + md.localizer.getClass().getName());
-                }
+        // In tuning order. The numbers match the steps in ROADRUNNER_GUIDE.md.
+        manager.register(meta("1 MecanumMotorDirectionDebugger"), new MecanumMotorDirectionDebugger(dvf));
+        manager.register(meta("2 DeadWheelDirectionDebugger"), new DeadWheelDirectionDebugger(dvf));
+        manager.register(meta("2b LocalizationTest"), LocalizationTest.class);
+        manager.register(meta("3 ForwardPushTest"), new ForwardPushTest(dvf));
+        manager.register(meta("4 ForwardRampLogger"), new ForwardRampLogger(dvf));
+        manager.register(meta("5 LateralRampLogger"), new LateralRampLogger(dvf));
+        manager.register(meta("6 AngularRampLogger"), new AngularRampLogger(dvf));
+        manager.register(meta("7 ManualFeedforwardTuner"), new ManualFeedforwardTuner(dvf));
+        manager.register(meta("8 ManualFeedbackTuner"), ManualFeedbackTuner.class);
+        manager.register(meta("9 SplineTest"), SplineTest.class);
 
-                return new DriveView(
-                    DriveType.MECANUM,
-                        MecanumDrive.PARAMS.inPerTick,
-                        MecanumDrive.PARAMS.maxWheelVel,
-                        MecanumDrive.PARAMS.minProfileAccel,
-                        MecanumDrive.PARAMS.maxProfileAccel,
-                        encoderGroups,
-                        Arrays.asList(
-                                md.leftFront,
-                                md.leftBack
-                        ),
-                        Arrays.asList(
-                                md.rightFront,
-                                md.rightBack
-                        ),
-                        leftEncs,
-                        rightEncs,
-                        parEncs,
-                        perpEncs,
-                        lazyImu,
-                        md.voltageSensor,
-                        () -> new MotorFeedforward(MecanumDrive.PARAMS.kS,
-                                MecanumDrive.PARAMS.kV / MecanumDrive.PARAMS.inPerTick,
-                                MecanumDrive.PARAMS.kA / MecanumDrive.PARAMS.inPerTick),
-                        0
-                );
-            };
-        } else if (DRIVE_CLASS.equals(TankDrive.class)) {
-            dvf = hardwareMap -> {
-                TankDrive td = new TankDrive(hardwareMap, new Pose2d(0, 0, 0));
-                LazyImu lazyImu = td.lazyImu;
-
-                List<EncoderGroup> encoderGroups = new ArrayList<>();
-                List<EncoderRef> leftEncs = new ArrayList<>(), rightEncs = new ArrayList<>();
-                List<EncoderRef> parEncs = new ArrayList<>(), perpEncs = new ArrayList<>();
-                if (td.localizer instanceof TankDrive.DriveLocalizer) {
-                    TankDrive.DriveLocalizer dl = (TankDrive.DriveLocalizer) td.localizer;
-                    List<Encoder> allEncoders = new ArrayList<>();
-                    allEncoders.addAll(dl.leftEncs);
-                    allEncoders.addAll(dl.rightEncs);
-                    encoderGroups.add(new LynxQuadratureEncoderGroup(
-                            hardwareMap.getAll(LynxModule.class),
-                            allEncoders
-                    ));
-                    for (int i = 0; i < dl.leftEncs.size(); i++) {
-                        leftEncs.add(new EncoderRef(0, i));
-                    }
-                    for (int i = 0; i < dl.rightEncs.size(); i++) {
-                        rightEncs.add(new EncoderRef(0, dl.leftEncs.size() + i));
-                    }
-                } else if (td.localizer instanceof ThreeDeadWheelLocalizer) {
-                    ThreeDeadWheelLocalizer dl = (ThreeDeadWheelLocalizer) td.localizer;
-                    encoderGroups.add(new LynxQuadratureEncoderGroup(
-                            hardwareMap.getAll(LynxModule.class),
-                            Arrays.asList(dl.par0, dl.par1, dl.perp)
-                    ));
-                    parEncs.add(new EncoderRef(0, 0));
-                    parEncs.add(new EncoderRef(0, 1));
-                    perpEncs.add(new EncoderRef(0, 2));
-                } else if (td.localizer instanceof TwoDeadWheelLocalizer) {
-                    TwoDeadWheelLocalizer dl = (TwoDeadWheelLocalizer) td.localizer;
-                    encoderGroups.add(new LynxQuadratureEncoderGroup(
-                            hardwareMap.getAll(LynxModule.class),
-                            Arrays.asList(dl.par, dl.perp)
-                    ));
-                    parEncs.add(new EncoderRef(0, 0));
-                    perpEncs.add(new EncoderRef(0, 1));
-                }  else if (td.localizer instanceof PinpointLocalizer) {
-                    PinpointView pv = makePinpointView((PinpointLocalizer) td.localizer);
-                    encoderGroups.add(new PinpointEncoderGroup(pv));
-                    parEncs.add(new EncoderRef(0, 0));
-                    perpEncs.add(new EncoderRef(0, 1));
-                    lazyImu = new PinpointIMU(pv);
-                } else if (td.localizer instanceof OTOSLocalizer) {
-                    OTOSLocalizer ol = (OTOSLocalizer) td.localizer;
-                    encoderGroups.add(new OTOSEncoderGroup(ol.otos));
-                    parEncs.add(new EncoderRef(0, 0));
-                    perpEncs.add(new EncoderRef(0, 1));
-                    lazyImu = new OTOSIMU(ol.otos);
-                } else {
-                    throw new RuntimeException("unknown localizer: " + td.localizer.getClass().getName());
-                }
-
-                return new DriveView(
-                        DriveType.TANK,
-                        TankDrive.PARAMS.inPerTick,
-                        TankDrive.PARAMS.maxWheelVel,
-                        TankDrive.PARAMS.minProfileAccel,
-                        TankDrive.PARAMS.maxProfileAccel,
-                        encoderGroups,
-                        td.leftMotors,
-                        td.rightMotors,
-                        leftEncs,
-                        rightEncs,
-                        parEncs,
-                        perpEncs,
-                        lazyImu,
-                        td.voltageSensor,
-                        () -> new MotorFeedforward(TankDrive.PARAMS.kS,
-                                TankDrive.PARAMS.kV / TankDrive.PARAMS.inPerTick,
-                                TankDrive.PARAMS.kA / TankDrive.PARAMS.inPerTick),
-                        0
-                );
-            };
-        } else {
-            throw new RuntimeException();
-        }
-
-        manager.register(metaForClass(AngularRampLogger.class), new AngularRampLogger(dvf));
-        manager.register(metaForClass(ForwardPushTest.class), new ForwardPushTest(dvf));
-        manager.register(metaForClass(ForwardRampLogger.class), new ForwardRampLogger(dvf));
-        manager.register(metaForClass(LateralPushTest.class), new LateralPushTest(dvf));
-        manager.register(metaForClass(LateralRampLogger.class), new LateralRampLogger(dvf));
-        manager.register(metaForClass(ManualFeedforwardTuner.class), new ManualFeedforwardTuner(dvf));
-        manager.register(metaForClass(MecanumMotorDirectionDebugger.class), new MecanumMotorDirectionDebugger(dvf));
-        manager.register(metaForClass(DeadWheelDirectionDebugger.class), new DeadWheelDirectionDebugger(dvf));
-
-        manager.register(metaForClass(ManualFeedbackTuner.class), ManualFeedbackTuner.class);
-        manager.register(metaForClass(SplineTest.class), SplineTest.class);
-        manager.register(metaForClass(LocalizationTest.class), LocalizationTest.class);
-
-        manager.register(metaForClass(OTOSAngularScalarTuner.class), new OTOSAngularScalarTuner(dvf));
-        manager.register(metaForClass(OTOSLinearScalarTuner.class), new OTOSLinearScalarTuner(dvf));
-        manager.register(metaForClass(OTOSHeadingOffsetTuner.class), new OTOSHeadingOffsetTuner(dvf));
-        manager.register(metaForClass(OTOSPositionOffsetTuner.class), new OTOSPositionOffsetTuner(dvf));
-
+        // Tuner settings you can change in FTC Dashboard (ramp speed, test distance, ...).
         FtcDashboard.getInstance().withConfigRoot(configRoot -> {
             for (Class<?> c : Arrays.asList(
                     AngularRampLogger.class,

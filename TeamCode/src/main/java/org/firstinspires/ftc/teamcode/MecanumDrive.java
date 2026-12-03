@@ -22,28 +22,17 @@ import com.acmerobotics.roadrunner.TrajectoryActionBuilder;
 import com.acmerobotics.roadrunner.TurnConstraints;
 import com.acmerobotics.roadrunner.VelConstraint;
 import com.acmerobotics.roadrunner.ftc.DownsampledWriter;
-import com.acmerobotics.roadrunner.ftc.Encoder;
 import com.acmerobotics.roadrunner.ftc.FlightRecorder;
-import com.acmerobotics.roadrunner.ftc.LazyHardwareMapImu;
-import com.acmerobotics.roadrunner.ftc.LazyImu;
 import com.acmerobotics.roadrunner.ftc.LynxFirmware;
-import com.acmerobotics.roadrunner.ftc.OverflowEncoder;
-import com.acmerobotics.roadrunner.ftc.PositionVelocityPair;
-import com.acmerobotics.roadrunner.ftc.RawEncoder;
 import com.qualcomm.hardware.lynx.LynxModule;
-import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.hardware.IMU;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
-import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 import org.firstinspires.ftc.teamcode.messages.DriveCommandMessage;
 import org.firstinspires.ftc.teamcode.messages.MecanumCommandMessage;
-import org.firstinspires.ftc.teamcode.messages.MecanumLocalizerInputsMessage;
 import org.firstinspires.ftc.teamcode.messages.PoseMessage;
 
 import java.lang.Math;
@@ -54,33 +43,28 @@ import java.util.List;
 @Config
 public final class MecanumDrive {
     // ---------------------------------------------------------------------------------------------
-    // Road Runner tuning values. See ROADRUNNER_GUIDE.md (repo root) for the step-by-step process.
-    // Each comment says which tuning op mode gives you the number. Tune them IN ORDER.
+    // Road Runner tuning values for our robot: mecanum drive + goBILDA Pinpoint with two goBILDA
+    // 4-bar odometry pods. See ROADRUNNER_GUIDE.md (repo root) for the step-by-step process.
+    // The tuning op modes are numbered on the Driver Station (TeleOp list, "RR Tuning" group), and
+    // each comment below says which step gives you the number. Tune them IN ORDER.
     //
     // Tip: while an op mode is running you can change these live in FTC Dashboard
     // (http://192.168.43.1:8080/dash -> Configuration -> MecanumDrive). Dashboard changes are lost
     // when the robot restarts, so ALWAYS copy the final numbers back into this file.
     // ---------------------------------------------------------------------------------------------
     public static class Params {
-        // IMU orientation (Control Hub IMU). NOT used for driving: the Pinpoint has its own gyro and
-        // supplies the heading. Only matters if you ever switch back to the drive-encoder localizer.
-        //   see https://ftc-docs.firstinspires.org/en/latest/programming_resources/imu/imu.html?highlight=imu#physical-hub-mounting
-        public RevHubOrientationOnRobot.LogoFacingDirection logoFacingDirection =
-                RevHubOrientationOnRobot.LogoFacingDirection.BACKWARD;
-        public RevHubOrientationOnRobot.UsbFacingDirection usbFacingDirection =
-                RevHubOrientationOnRobot.UsbFacingDirection.UP;
-
         // drive model parameters
-        // inPerTick: inches per Pinpoint encoder tick. Starts at the goBILDA 4-bar pod's spec value
-        //   (19.894 ticks/mm). ForwardPushTest double-checks it; only change it if the test is off by more than ~1%.
+        // inPerTick: inches per odometry pod tick. Starts at the goBILDA 4-bar pod's spec value
+        //   (19.894 ticks/mm). Step 3 (ForwardPushTest) double-checks it; only change it if the
+        //   test is off by more than ~1%.
         public double inPerTick = 0.0019789560019118297;
-        // lateralInPerTick: from LateralRampLogger (the "slope" it reports).
+        // lateralInPerTick: step 5 (LateralRampLogger), the "slope" it reports.
         public double lateralInPerTick = inPerTick;
-        // trackWidthTicks: from AngularRampLogger (dead-wheel page, "track width").
+        // trackWidthTicks: step 6 (AngularRampLogger), "track width".
         public double trackWidthTicks = 0;
 
         // feedforward parameters (in tick units)
-        // kS, kV: from ForwardRampLogger. kA: from ManualFeedforwardTuner.
+        // kS, kV: step 4 (ForwardRampLogger). kA: step 7 (ManualFeedforwardTuner).
         public double kS = 0;
         public double kV = 0;
         public double kA = 0;
@@ -96,7 +80,7 @@ public final class MecanumDrive {
         public double maxAngVel = Math.PI; // shared with path
         public double maxAngAccel = Math.PI;
 
-        // path controller gains: from ManualFeedbackTuner (try 1-10 for each "Gain").
+        // path controller gains: step 8 (ManualFeedbackTuner). Try 1-10 for each "Gain".
         public double axialGain = 0.0;
         public double lateralGain = 0.0;
         public double headingGain = 0.0; // shared with turn
@@ -125,8 +109,7 @@ public final class MecanumDrive {
 
     public final VoltageSensor voltageSensor;
 
-    public final LazyImu lazyImu;
-
+    // Tracks where the robot is. For us this is always the goBILDA Pinpoint (PinpointLocalizer).
     public final Localizer localizer;
     private final LinkedList<Pose2d> poseHistory = new LinkedList<>();
 
@@ -134,102 +117,6 @@ public final class MecanumDrive {
     private final DownsampledWriter targetPoseWriter = new DownsampledWriter("TARGET_POSE", 50_000_000);
     private final DownsampledWriter driveCommandWriter = new DownsampledWriter("DRIVE_COMMAND", 50_000_000);
     private final DownsampledWriter mecanumCommandWriter = new DownsampledWriter("MECANUM_COMMAND", 50_000_000);
-
-    public class DriveLocalizer implements Localizer {
-        public final Encoder leftFront, leftBack, rightBack, rightFront;
-        public final IMU imu;
-
-        private int lastLeftFrontPos, lastLeftBackPos, lastRightBackPos, lastRightFrontPos;
-        private Rotation2d lastHeading;
-        private boolean initialized;
-        private Pose2d pose;
-
-        public DriveLocalizer(Pose2d pose) {
-            leftFront = new OverflowEncoder(new RawEncoder(MecanumDrive.this.leftFront));
-            leftBack = new OverflowEncoder(new RawEncoder(MecanumDrive.this.leftBack));
-            rightBack = new OverflowEncoder(new RawEncoder(MecanumDrive.this.rightBack));
-            rightFront = new OverflowEncoder(new RawEncoder(MecanumDrive.this.rightFront));
-
-            imu = lazyImu.get();
-
-            // TODO: reverse encoders if needed
-            //   leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
-
-            this.pose = pose;
-        }
-
-        @Override
-        public void setPose(Pose2d pose) {
-            this.pose = pose;
-        }
-
-        @Override
-        public Pose2d getPose() {
-            return pose;
-        }
-
-        @Override
-        public PoseVelocity2d update() {
-            PositionVelocityPair leftFrontPosVel = leftFront.getPositionAndVelocity();
-            PositionVelocityPair leftBackPosVel = leftBack.getPositionAndVelocity();
-            PositionVelocityPair rightBackPosVel = rightBack.getPositionAndVelocity();
-            PositionVelocityPair rightFrontPosVel = rightFront.getPositionAndVelocity();
-
-            YawPitchRollAngles angles = imu.getRobotYawPitchRollAngles();
-
-            FlightRecorder.write("MECANUM_LOCALIZER_INPUTS", new MecanumLocalizerInputsMessage(
-                    leftFrontPosVel, leftBackPosVel, rightBackPosVel, rightFrontPosVel, angles));
-
-            Rotation2d heading = Rotation2d.exp(angles.getYaw(AngleUnit.RADIANS));
-
-            if (!initialized) {
-                initialized = true;
-
-                lastLeftFrontPos = leftFrontPosVel.position;
-                lastLeftBackPos = leftBackPosVel.position;
-                lastRightBackPos = rightBackPosVel.position;
-                lastRightFrontPos = rightFrontPosVel.position;
-
-                lastHeading = heading;
-
-                return new PoseVelocity2d(new Vector2d(0.0, 0.0), 0.0);
-            }
-
-            double headingDelta = heading.minus(lastHeading);
-            Twist2dDual<Time> twist = kinematics.forward(new MecanumKinematics.WheelIncrements<>(
-                    new DualNum<Time>(new double[]{
-                            (leftFrontPosVel.position - lastLeftFrontPos),
-                            leftFrontPosVel.velocity,
-                    }).times(PARAMS.inPerTick),
-                    new DualNum<Time>(new double[]{
-                            (leftBackPosVel.position - lastLeftBackPos),
-                            leftBackPosVel.velocity,
-                    }).times(PARAMS.inPerTick),
-                    new DualNum<Time>(new double[]{
-                            (rightBackPosVel.position - lastRightBackPos),
-                            rightBackPosVel.velocity,
-                    }).times(PARAMS.inPerTick),
-                    new DualNum<Time>(new double[]{
-                            (rightFrontPosVel.position - lastRightFrontPos),
-                            rightFrontPosVel.velocity,
-                    }).times(PARAMS.inPerTick)
-            ));
-
-            lastLeftFrontPos = leftFrontPosVel.position;
-            lastLeftBackPos = leftBackPosVel.position;
-            lastRightBackPos = rightBackPosVel.position;
-            lastRightFrontPos = rightFrontPosVel.position;
-
-            lastHeading = heading;
-
-            pose = pose.plus(new Twist2d(
-                    twist.line.value(),
-                    headingDelta
-            ));
-
-            return twist.velocity().value();
-        }
-    }
 
     public MecanumDrive(HardwareMap hardwareMap, Pose2d pose) {
         LynxFirmware.throwIfModulesAreOutdated(hardwareMap);
@@ -243,7 +130,7 @@ public final class MecanumDrive {
         // Road Runner's FRONT of the robot is the end where motorFrontLeft / motorFrontRight are.
         // NOTE: our TeleOp (RobotStructure) drives with the OTHER end as "forward". That's fine:
         // Road Runner only cares that these four names match the wheel positions relative to ITS front.
-        // Check with MecanumMotorDirectionDebugger: each button must spin the wheel it names.
+        // Check with tuning step 1 (MecanumMotorDirectionDebugger): each button must spin the wheel it names.
         //   see https://ftc-docs.firstinspires.org/en/latest/hardware_and_software_configuration/configuring/index.html
         leftFront = hardwareMap.get(DcMotorEx.class, "motorFrontLeft");
         leftBack = hardwareMap.get(DcMotorEx.class, "motorBackLeft");
@@ -255,22 +142,17 @@ public final class MecanumDrive {
         rightBack.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         rightFront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        // TODO: confirm with MecanumMotorDirectionDebugger. Positive power must spin EVERY wheel so it
-        //   pushes the robot toward Road Runner's front. These match botAutonomous (left side reversed).
+        // TODO: confirm with tuning step 1 (MecanumMotorDirectionDebugger). Positive power must spin EVERY
+        //   wheel so it pushes the robot toward Road Runner's front. These match botAutonomous (left side reversed).
         leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
         leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
         rightBack.setDirection(DcMotorSimple.Direction.FORWARD);
         rightFront.setDirection(DcMotorSimple.Direction.FORWARD);
 
-        // TODO: make sure your config has an IMU with this name (can be BNO or BHI)
-        //   see https://ftc-docs.firstinspires.org/en/latest/hardware_and_software_configuration/configuring/index.html
-        lazyImu = new LazyHardwareMapImu(hardwareMap, "imu", new RevHubOrientationOnRobot(
-                PARAMS.logoFacingDirection, PARAMS.usbFacingDirection));
-
         voltageSensor = hardwareMap.voltageSensor.iterator().next();
 
-        // We track position with the goBILDA Pinpoint (configured as "pinpoint").
-        // To go back to drive-motor encoders instead, use: localizer = new DriveLocalizer(pose);
+        // Position tracking: the goBILDA Pinpoint (configured as "pinpoint") reading our two odometry
+        // pods. Its own gyro gives the heading, so the Control Hub's IMU isn't used.
         localizer = new PinpointLocalizer(hardwareMap, PARAMS.inPerTick, pose);
 
         FlightRecorder.write("MECANUM_PARAMS", PARAMS);
