@@ -27,18 +27,17 @@ repositories {
     maven {
         url = 'https://maven.brott.dev/'
     }
-    maven {
-        url = 'https://repo.dairy.foundation/releases'
-    }
 }
 
 dependencies {
     implementation project(':FtcRobotController')
 
+    // Official Road Runner (https://rr.brott.dev). road-runner-ftc holds the tuning op modes and
+    // tuning web pages; core/actions are the path planning and Actions libraries.
+    implementation "com.acmerobotics.roadrunner:ftc:0.1.25"
     implementation "com.acmerobotics.roadrunner:core:1.0.1"
     implementation "com.acmerobotics.roadrunner:actions:1.0.1"
     implementation "com.acmerobotics.dashboard:dashboard:0.4.16"
-    implementation "page.j5155.roadrunner:ftc-otos:0.1.14+0.3.1"
 }
 
 

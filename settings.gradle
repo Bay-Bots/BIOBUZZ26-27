@@ -1,2 +1,5 @@
 include ':FtcRobotController'
 include ':TeamCode'
+
+// MeepMeep: preview Road Runner paths on your laptop (see ROADRUNNER_GUIDE.md). Not sent to the robot.
+include ':MeepMeepTesting'
