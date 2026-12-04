@@ -89,7 +89,7 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
         waitForStart();
         if (isStopRequested()) return;
 
-        // Runs the whole path. While it runs, watch it live on the dashboard: http://192.168.43.1:8080/dash
+        // Runs the whole path.
         Actions.runBlocking(path);
 
         // Where Road Runner thinks the robot ended up. Check with a tape measure, and compare with MeepMeep.

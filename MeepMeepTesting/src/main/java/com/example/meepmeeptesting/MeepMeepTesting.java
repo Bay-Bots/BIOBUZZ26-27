@@ -43,7 +43,7 @@ public class MeepMeepTesting {
                 // Copy these from MecanumDrive.PARAMS so the preview moves like the real robot:
                 //   maxVel = maxWheelVel, maxAccel = maxProfileAccel, maxAngVel, maxAngAccel,
                 //   trackWidth = trackWidthTicks * inPerTick (inches).
-                // 15 is only a placeholder track width until AngularRampLogger measures the real one.
+                // 15 is only a placeholder track width until tuning step 6 (Angular Ramp) measures the real one.
                 // MeepMeep also slows down at maxAccel; the robot slows down at minProfileAccel (-30),
                 // so real runs take a little longer than the preview.
                 .setConstraints(50, 50, Math.PI, Math.PI, 15)

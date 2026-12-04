@@ -6,13 +6,9 @@ paths with MeepMeep, and write autos with Road Runner.
 **Read each step all the way through before doing it.** A step done halfway usually breaks the next
 one. The full tuning takes a couple of hours.
 
-| Link (laptop on the robot's Wi-Fi) | What it is |
-|---|---|
-| http://192.168.43.1:8080/dash | FTC Dashboard: live graphs, settings, field view |
-| http://192.168.43.1:8080/tuning/forward-ramp.html | Step 4 results |
-| http://192.168.43.1:8080/tuning/lateral-ramp.html | Step 5 results |
-| http://192.168.43.1:8080/tuning/dead-wheel-angular-ramp.html | Step 6 results |
-| https://rr.brott.dev/docs/v1-0/tuning/ | Official Road Runner tuning docs (this guide follows them) |
+Everything is done from the **REV Driver Hub** and gamepad 1: no laptop, FTC Dashboard or web pages.
+Steps 1-3 and 9 are Road Runner's own tuning steps; steps 4-8 do the same jobs as its web pages and
+Dashboard graphs, on the Driver Hub. Official docs: https://rr.brott.dev/docs/v1-0/tuning/
 
 ## What's in the project
 
@@ -67,18 +63,21 @@ match. Just remember that in the Road Runner test op modes, pushing the stick fo
 
 How it works:
 
-- The tuning op modes are in the **TeleOp** list on the Driver Station, in group `RR Tuning`. Each name
-  starts with its step number (`1 MecanumMotorDirectionDebugger`, `2 DeadWheelDirectionDebugger`, ...).
-- They're set up for exactly our hardware: the goBILDA Pinpoint with two goBILDA 4-bar pods. Only the
-  steps we need are on the list (no OctoQuad, OTOS, or drive-motor-encoder tuners).
-- "Dead wheels" in the tuners' messages means our odometry pods.
-- The numbers go in two places: `Params` in `MecanumDrive.java`, and `Params` in `PinpointLocalizer.java`.
-  After editing, deploy again (run menu on **TeamCode**, then ▶).
-- Shortcut: in the Dashboard's **Configuration** panel you can change `MecanumDrive > PARAMS` values
-  without redeploying. The next op mode you run uses them. Dashboard changes are **lost when the robot
-  restarts**, so copy the final numbers into the code.
+- **Everything runs on the REV Driver Hub with gamepad 1.** No laptop, FTC Dashboard or web pages.
+  Connect gamepad 1 by pressing **Start + A**.
+- The tuning op modes are in the **TeleOp** list, group `RR Tuning`, numbered in the order you run
+  them: `1 Motor Directions`, `2 Pod Directions`, `2b Localization Test`, `3 Push Test`,
+  `4 Forward Ramp`, `5 Lateral Ramp`, `6 Angular Ramp`, `7 Feedforward Tuner`, `8 Feedback Tuner`,
+  `9 Spline Test`.
+- They're set up for exactly our hardware: the goBILDA Pinpoint with two goBILDA 4-bar pods.
+- Steps 4-6 finish by showing the numbers to type in, and which file they go in. Steps 7-8 change
+  numbers with the gamepad while the robot drives; those changes are **lost when the robot restarts**,
+  so write them down.
+- The numbers go in `Params` in `MecanumDrive.java` and `Params` in `PinpointLocalizer.java`. After
+  editing, deploy again (run menu on **TeamCode**, then ▶).
+- **Keep the robot still when you press INIT.** The Pinpoint recalibrates its gyro then.
 
-### Step 1: `1 MecanumMotorDirectionDebugger` (motor names and directions)
+### Step 1: `1 Motor Directions` (motor names and directions)
 
 Put the robot on a box so the wheels are off the ground. Press START, then hold each button:
 
@@ -97,9 +96,9 @@ turns when the robot drives toward the front.
 - **Right wheel, wrong direction:** in the `MecanumDrive` constructor, flip that motor's
   `setDirection(...)` (`REVERSE` <-> `FORWARD`).
 
-### Step 2: `2 DeadWheelDirectionDebugger` (pod directions)
+### Step 2: `2 Pod Directions` (pod directions)
 
-Robot on the floor. Press START and push the robot by hand:
+Robot on the floor. Press START and push the robot by hand. ("Dead wheels" on the screen = your pods.)
 
 - Push it **forward**: the number under "Parallel Dead Wheels" must go **up**.
 - Push it **left**: the number under "Perpendicular Dead Wheels" must go **up**.
@@ -108,96 +107,98 @@ If one goes down, flip it in `PinpointLocalizer.java`: `initialParDirection` is 
 `initialPerpDirection` the sideways pod (`FORWARD` <-> `REVERSED`). If a number doesn't change at all,
 check that pod's cable and the X/Y ports.
 
-**Then run `2b LocalizationTest`** and drive with gamepad 1 (left stick drives, right stick turns). On the
-telemetry:
+**Then run `2b Localization Test`** and drive with gamepad 1 (left stick drives, right stick turns).
+Pushing the stick forward drives toward the `motorFront` end, the opposite of TeleOp. On the screen:
 
 - Drive forward: `x` goes up.
 - Strafe left: `y` goes up.
 - Turn left (counter-clockwise): `heading (deg)` goes up. If it goes down, the Pinpoint is probably
   mounted upside down.
 
-### Step 3: `3 ForwardPushTest` (check `inPerTick`)
+### Step 3: `3 Push Test` (check `inPerTick`)
 
 `inPerTick` already holds the goBILDA 4-bar pod's spec value (0.0019790), so this step is only a check.
 
 Line the robot up with a tile seam, press START, and push it straight forward **96 inches (4 tiles)**.
 The motors are unlocked so the wheels roll freely. Read "ticks traveled".
 
-- Expect about **48,500 ticks** for 96 inches. `inPerTick` = inches ÷ ticks.
-- Within about 1% of the spec value: keep the spec value.
+- Expect about **48,500 ticks** for 96 inches.
+- Within about 1%: keep the spec value.
 - About **32,300 ticks** instead: your pods are goBILDA **swingarm** pods, not 4-bar pods. Set
   `inPerTick = 0.0029684340` in `MecanumDrive`. Step 6 re-measures the pod positions, so nothing else
   needs changing.
 - Anything else way off: check the pod cables and the X/Y ports.
 
-### Step 4: `4 ForwardRampLogger` (`kS`, `kV`)
+### Step 4: `4 Forward Ramp` (`kS`, `kV`)
 
-The robot drives forward, getting faster the whole time, so give it as long a runway as you can.
-Press START, and press STOP **before it hits anything**. Telemetry stays blank; the data is saved to a file.
+Point the robot at **8 ft of clear floor**. Press START: it drives forward, getting faster, and stops by
+itself after 66 inches (B stops it early). The Driver Hub then shows `kS` and `kV`. Type them into
+`MecanumDrive` and deploy.
 
-On the laptop, open **forward-ramp.html** (link at the top) and click **Latest**. You get a scatter of
-points and a red best-fit line.
+The screen also shows a fit quality. "good" or "OK" is fine; "poor" means run it again (flat floor,
+charged battery).
 
-- To remove stray points, drag a box around them and press `e` (or click *exclude*). To bring points back, select them and press `i`.
-- Keep going until the red line follows the main trend.
-- Copy `kS` and `kV` into `MecanumDrive` `Params`.
+### Step 5: `5 Lateral Ramp` (`lateralInPerTick`)
 
-### Step 5: `5 LateralRampLogger` (`lateralInPerTick`)
+Same idea, but the robot **strafes left**, so clear 8 ft on its left. It needs step 4's numbers in the
+code. Type the `lateralInPerTick` it shows into `MecanumDrive` and deploy.
 
-Same idea, but the robot **strafes left**, so clear space on its left. Then open **lateral-ramp.html**
-and click **Latest**. The slope it shows is `lateralInPerTick`; put it in `MecanumDrive` `Params`. A flat
-part at the start of the plot is normal.
+### Step 6: `6 Angular Ramp` (`trackWidthTicks` and pod positions)
 
-### Step 6: `6 AngularRampLogger` (`trackWidthTicks` and pod positions)
+Clear 3 ft all around the robot. It spins left, faster and faster, for 6 seconds. The Driver Hub then
+shows:
 
-The robot spins in place, faster and faster. Clear the area around it. Then open
-**dead-wheel-angular-ramp.html** and click **Latest**.
-
-1. Type the `kS` and `kV` from Step 4 into the boxes and click **update**. These must be right, or the
-   track width will be wrong.
-2. Using the same box-and-`e` cleanup:
-   - "track width" goes in `trackWidthTicks` in `MecanumDrive`.
-   - The pod position results go in `parYTicks` and `perpXTicks` in `PinpointLocalizer`.
-3. **There are several plots. Scroll down so you don't miss any.**
+- `trackWidthTicks` for `MecanumDrive`.
+- `parYTicks` and `perpXTicks` for `PinpointLocalizer`.
+- A check line: the track width in inches (about the distance between the left and right wheels), and
+  where each pod is.
 
 The starting values came from the team's January measurements: `parYTicks = -3123.4` (forward pod
-157 mm right of center) and `perpXTicks = 298.4` (sideways pod 15 mm in front of center). The
-measured values should have the same signs and roughly the same sizes.
+157 mm right of center) and `perpXTicks = 298.4` (sideways pod 15 mm in front). The new values should
+be close.
 
-**Check:** run `2b LocalizationTest` again and spin the robot in place a few times. `x` and `y` should stay
-within an inch or two of where they started. If the robot on the Dashboard field circles around while
-the real robot spins in place, the pod positions are off.
+**Check:** deploy, run `2b Localization Test`, and spin the robot in place a few times. `x` and `y`
+should stay within an inch or two of where they started.
 
-### Step 7: `7 ManualFeedforwardTuner` (`kA`, and fine-tuning `kS`/`kV`)
+Two differences from Road Runner's angular-ramp web page, on purpose:
 
-The robot drives forward and back **64 inches** over and over, so clear about 6 ft. In the Dashboard,
-graph `vref` (the speed it wants) and `v0` (the speed it actually has).
+- The pod positions come out in the Pinpoint's own convention (left of center = positive). The web
+  page's forward-pod number has the opposite sign, so pasting it into `PinpointLocalizer` would put the
+  pod on the wrong side.
+- The track width is not doubled. The web page doubles it for mecanum robots with odometry pods, which
+  is twice what Road Runner's mecanum math uses (its drive-encoder page doesn't double).
 
-- Set `kA` to `0.0000001` and multiply by 10 until the plot starts to change, then adjust until the two
-  lines match as closely as you can.
-- `v0` above or below `vref` while cruising: nudge `kV`. Starts moving late: nudge `kS`.
-- There's no correction yet, so the robot drifts. Press **Y / Δ** to pause and drive it back by hand,
-  then **B / ○** to resume.
+### Step 7: `7 Feedforward Tuner` (`kA`, and fine-tuning `kV`)
 
-Copy the final `kS`, `kV`, `kA` into the code.
+The robot drives forward and back **64 inches** over and over, so clear about 8 ft. After each trip,
+the screen says how far the robot's speed was from the plan, and what to press:
 
-### Step 8: `8 ManualFeedbackTuner` (correction gains)
+- **Speeding up** off: D-pad **UP** / **DOWN** raises or lowers `kA`.
+- **Top speed** off: D-pad **RIGHT** / **LEFT** raises or lowers `kV`.
+- Keep going until both lines say OK.
+- The robot drifts (there's no correction yet). Press **Y** to pause and drive it back by hand, then
+  **B** to resume.
 
-The robot drives the same 64 inches back and forth, now correcting itself. In the Dashboard, under
-`MecanumDrive > PARAMS`:
+Write the final `kV` and `kA` into `MecanumDrive`.
 
-- Tune `axialGain` (front/back), `lateralGain` (sideways), and `headingGain` (rotation), one at a time.
-- Start each around **1**. Raise it until the robot corrects quickly without shaking.
+### Step 8: `8 Feedback Tuner` (correction gains)
+
+The robot drives the same 64 inches back and forth, now correcting itself.
+
+- D-pad **UP/DOWN** picks `axialGain` (front/back), `lateralGain` (sideways) or `headingGain`
+  (rotation). D-pad **RIGHT/LEFT** raises or lowers it by 0.5.
+- Raise each one until the robot corrects quickly without shaking. After each trip the screen shows how
+  far it ended from the start and how much it drifted.
 - Push and twist the robot while it runs to check that it recovers.
 - Leave the three `...VelGain` values at 0.
 
-Copy the final gains into the code.
+Write the final gains into `MecanumDrive`.
 
-### Step 9: `9 SplineTest` (final check)
+### Step 9: `9 Spline Test` (final check)
 
 The robot drives a curve to (30, 30), then to (0, 60). It needs about 4 ft of room ahead and 6 ft to the
-left. It should end **60 inches to the left of where it started, facing the opposite way**. If it does,
-and the Dashboard path matches, tuning is done.
+left. It should end **60 inches to the left of where it started, facing the opposite way**, and the
+screen shows where it thinks it ended. If both match, tuning is done.
 
 ### Step 10: `RR Example Auto`
 
@@ -319,18 +320,19 @@ game manual for which way +x and +y point this season. Set `START_POSE` to where
 | Can't find `pinpoint`, but the name is right | In Configure Robot, set its type to **goBILDA® Pinpoint Odometry Computer** (the old Road Runner fork had its own Pinpoint type, which is gone) |
 | Error about outdated firmware | Update the hub firmware to 1.8.2 or newer |
 | Robot doesn't move in Steps 7-10 or the example auto | `kS`/`kV` still 0 (Step 4 not done) |
-| Steps 8 or 9 stop right away with "Not tuned yet" | `kV` or `trackWidthTicks` is still 0: do Steps 4 and 6 first |
+| A step stops right away with "Not tuned yet" | Do the earlier steps first (`kV` from Step 4, `trackWidthTicks` from Step 6) and deploy |
+| A step ends with "PROBLEM: ..." | Do what it says, then run the step again. Nothing was measured |
+| "Fit quality" says poor | Run the step again on a flat floor with a charged battery |
 | `x` goes down when pushing forward | Flip `initialParDirection` (Step 2) |
 | `y` goes down when pushing left | Flip `initialPerpDirection` (Step 2) |
 | Heading goes the wrong way | Pinpoint mounted upside down |
-| Spinning in place moves the Dashboard robot in a circle | Pod positions off: redo Step 6 with correct `kS`/`kV` |
+| In `2b`, `x`/`y` change a lot while spinning in place | Pod positions off: redo Step 6. Still bad: flip the sign of `parYTicks` |
 | Robot shakes or wobbles at the end of a path | A gain is too high (Step 8) |
 | Paths consistently too short or too long | `inPerTick` (Step 3) or `kV` (Steps 4 and 7) |
 | Turns too far or not far enough | `trackWidthTicks` (Step 6) |
-| Dashboard pages don't load | Laptop isn't on the robot's Wi-Fi, or the robot app isn't running |
 
-Still stuck? The tuning pages have a **Download** button. Keep that file and the robot logs
-(http://192.168.43.1:8080/logs) when asking for help (for example in the FTC Discord's Road Runner channel).
+Still stuck? Take a photo of the Driver Hub screen and ask in the FTC Discord's Road Runner channel,
+with a link to this code.
 
 ---
 
@@ -385,6 +387,9 @@ Road Runner FTC 0.1.25 needs SDK 10.0 or newer. It hasn't been tested on this ro
   (from the team's January setup).
 - **Removed** the old fork's drive classes and tuners (`AbsoluteLocalizerDrive`, `PinpointDrive`,
   `SparkFunOTOSDrive`, `OctoQuadDrive`, ...). Nothing else used them, and they only worked with the old fork.
+- **Tuning runs on the REV Driver Hub:** steps 4-8 are our own op modes. They do the math of Road
+  Runner's tuning web pages on the robot (`tuning/RampMath.java`) and use the gamepad instead of FTC
+  Dashboard. See Step 6 for the two deliberate differences from the web page.
 - **Tuning programs are Pinpoint-only:** they're set up for our goBILDA Pinpoint and two 4-bar pods and
   numbered in tuning order. Removed the quickstart's code for hardware we don't have: OTOS, two/three
   separate pod encoders, drive-motor-encoder tracking (and the Control Hub IMU it used), and tank drive.

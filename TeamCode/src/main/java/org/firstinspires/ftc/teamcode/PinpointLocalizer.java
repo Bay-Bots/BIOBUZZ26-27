@@ -24,7 +24,7 @@ import java.util.Objects;
  *     com.qualcomm.hardware.gobilda.GoBildaPinpointDriver here instead.
  *
  *  2. The parameters below start from the values the team measured in January 2026, converted
- *     to Road Runner "tick" units. Tuning step 6 (AngularRampLogger) measures these for real -
+ *     to Road Runner "tick" units. Tuning step 6 (Angular Ramp) measures these for real -
  *     replace them with its numbers when you get there.
  *
  * Our hardware: two goBILDA 4-bar odometry pods plugged into the Pinpoint. The forward-rolling
@@ -68,7 +68,7 @@ public final class PinpointLocalizer implements Localizer {
         driver.setEncoderResolution(1 / mmPerTick, DistanceUnit.MM);
         driver.setOffsets(mmPerTick * PARAMS.parYTicks, mmPerTick * PARAMS.perpXTicks, DistanceUnit.MM);
 
-        // TODO: reverse encoder directions if needed (check with tuning step 2, DeadWheelDirectionDebugger).
+        // TODO: reverse encoder directions if needed (check with tuning step 2, Pod Directions).
         //   The parallel (X) pod must count UP when the robot moves forward.
         //   The perpendicular (Y) pod must count UP when the robot moves LEFT.
         //   Start values come from the team's January 2026 Road Runner setup.

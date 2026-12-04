@@ -2,11 +2,8 @@ package org.firstinspires.ftc.teamcode.tuning;
 
 import androidx.annotation.NonNull;
 
-import com.acmerobotics.dashboard.FtcDashboard;
-import com.acmerobotics.dashboard.config.reflection.ReflectionConfig;
 import com.acmerobotics.roadrunner.MotorFeedforward;
 import com.acmerobotics.roadrunner.Pose2d;
-import com.acmerobotics.roadrunner.ftc.AngularRampLogger;
 import com.acmerobotics.roadrunner.ftc.DeadWheelDirectionDebugger;
 import com.acmerobotics.roadrunner.ftc.DriveType;
 import com.acmerobotics.roadrunner.ftc.DriveView;
@@ -14,9 +11,6 @@ import com.acmerobotics.roadrunner.ftc.DriveViewFactory;
 import com.acmerobotics.roadrunner.ftc.EncoderGroup;
 import com.acmerobotics.roadrunner.ftc.EncoderRef;
 import com.acmerobotics.roadrunner.ftc.ForwardPushTest;
-import com.acmerobotics.roadrunner.ftc.ForwardRampLogger;
-import com.acmerobotics.roadrunner.ftc.LateralRampLogger;
-import com.acmerobotics.roadrunner.ftc.ManualFeedforwardTuner;
 import com.acmerobotics.roadrunner.ftc.MecanumMotorDirectionDebugger;
 import com.acmerobotics.roadrunner.ftc.PinpointEncoderGroup;
 import com.acmerobotics.roadrunner.ftc.PinpointIMU;
@@ -47,6 +41,10 @@ import java.util.List;
  * On the Driver Station they're in the TeleOp list, group "RR Tuning", numbered in the order you run
  * them. The numbers match the steps in ROADRUNNER_GUIDE.md.
  * ("Dead wheels" in the tuners' messages means our odometry pods.)
+ *
+ * Everything runs on the REV Driver Hub: no laptop, FTC Dashboard or tuning web pages needed.
+ * Steps 1-3 are Road Runner's own tuners. Steps 4-8 are ours: they do the web pages' math on the
+ * robot (RampMath) and use the gamepad instead of Dashboard settings.
  */
 public final class TuningOpModes {
     public static final String GROUP = "RR Tuning";
@@ -165,29 +163,17 @@ public final class TuningOpModes {
         DriveViewFactory dvf = TuningOpModes::makeDriveView;
 
         // In tuning order. The numbers match the steps in ROADRUNNER_GUIDE.md.
-        manager.register(meta("1 MecanumMotorDirectionDebugger"), new MecanumMotorDirectionDebugger(dvf));
-        manager.register(meta("2 DeadWheelDirectionDebugger"), new DeadWheelDirectionDebugger(dvf));
-        manager.register(meta("2b LocalizationTest"), LocalizationTest.class);
-        manager.register(meta("3 ForwardPushTest"), new ForwardPushTest(dvf));
-        manager.register(meta("4 ForwardRampLogger"), new ForwardRampLogger(dvf));
-        manager.register(meta("5 LateralRampLogger"), new LateralRampLogger(dvf));
-        manager.register(meta("6 AngularRampLogger"), new AngularRampLogger(dvf));
-        manager.register(meta("7 ManualFeedforwardTuner"), new ManualFeedforwardTuner(dvf));
-        manager.register(meta("8 ManualFeedbackTuner"), ManualFeedbackTuner.class);
-        manager.register(meta("9 SplineTest"), SplineTest.class);
-
-        // Tuner settings you can change in FTC Dashboard (ramp speed, test distance, ...).
-        FtcDashboard.getInstance().withConfigRoot(configRoot -> {
-            for (Class<?> c : Arrays.asList(
-                    AngularRampLogger.class,
-                    ForwardRampLogger.class,
-                    LateralRampLogger.class,
-                    ManualFeedforwardTuner.class,
-                    MecanumMotorDirectionDebugger.class,
-                    ManualFeedbackTuner.class
-            )) {
-                configRoot.putVariable(c.getSimpleName(), ReflectionConfig.createVariableFromClass(c));
-            }
-        });
+        // Road Runner's names, for its docs: 1 MecanumMotorDirectionDebugger, 2 DeadWheelDirectionDebugger,
+        // 3 ForwardPushTest. Steps 4-7 replace its ramp loggers and ManualFeedforwardTuner.
+        manager.register(meta("1 Motor Directions"), new MecanumMotorDirectionDebugger(dvf));
+        manager.register(meta("2 Pod Directions"), new DeadWheelDirectionDebugger(dvf));
+        manager.register(meta("2b Localization Test"), LocalizationTest.class);
+        manager.register(meta("3 Push Test"), new ForwardPushTest(dvf));
+        manager.register(meta("4 Forward Ramp"), ForwardRampTuner.class);
+        manager.register(meta("5 Lateral Ramp"), LateralRampTuner.class);
+        manager.register(meta("6 Angular Ramp"), AngularRampTuner.class);
+        manager.register(meta("7 Feedforward Tuner"), FeedforwardTuner.class);
+        manager.register(meta("8 Feedback Tuner"), ManualFeedbackTuner.class);
+        manager.register(meta("9 Spline Test"), SplineTest.class);
     }
 }

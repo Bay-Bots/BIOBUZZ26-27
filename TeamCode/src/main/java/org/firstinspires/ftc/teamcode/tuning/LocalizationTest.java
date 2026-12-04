@@ -14,7 +14,6 @@ import org.firstinspires.ftc.teamcode.MecanumDrive;
 /**
  * Tuning step 2b: drive around and check that the Pinpoint tracks the robot correctly.
  *   Drive forward -> x goes up. Strafe left -> y goes up. Turn left -> heading goes up.
- * The robot is also drawn live on the FTC Dashboard field (http://192.168.43.1:8080/dash).
  */
 public class LocalizationTest extends LinearOpMode {
     @Override

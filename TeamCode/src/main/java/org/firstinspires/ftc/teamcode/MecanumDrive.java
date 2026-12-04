@@ -48,23 +48,23 @@ public final class MecanumDrive {
     // The tuning op modes are numbered on the Driver Station (TeleOp list, "RR Tuning" group), and
     // each comment below says which step gives you the number. Tune them IN ORDER.
     //
-    // Tip: while an op mode is running you can change these live in FTC Dashboard
-    // (http://192.168.43.1:8080/dash -> Configuration -> MecanumDrive). Dashboard changes are lost
-    // when the robot restarts, so ALWAYS copy the final numbers back into this file.
+    // Everything is tuned from the REV Driver Hub. Steps 4-6 show the numbers to type in here.
+    // Steps 7 and 8 change kV, kA and the gains with the gamepad while the robot runs; those changes
+    // are lost when the robot restarts, so ALWAYS copy the final numbers back into this file.
     // ---------------------------------------------------------------------------------------------
     public static class Params {
         // drive model parameters
         // inPerTick: inches per odometry pod tick. Starts at the goBILDA 4-bar pod's spec value
-        //   (19.894 ticks/mm). Step 3 (ForwardPushTest) double-checks it; only change it if the
+        //   (19.894 ticks/mm). Step 3 (Push Test) double-checks it; only change it if the
         //   test is off by more than ~1%.
         public double inPerTick = 0.0019789560019118297;
-        // lateralInPerTick: step 5 (LateralRampLogger), the "slope" it reports.
+        // lateralInPerTick: step 5 (Lateral Ramp).
         public double lateralInPerTick = inPerTick;
-        // trackWidthTicks: step 6 (AngularRampLogger), "track width".
+        // trackWidthTicks: step 6 (Angular Ramp).
         public double trackWidthTicks = 0;
 
         // feedforward parameters (in tick units)
-        // kS, kV: step 4 (ForwardRampLogger). kA: step 7 (ManualFeedforwardTuner).
+        // kS, kV: step 4 (Forward Ramp). kA: step 7 (Feedforward Tuner).
         public double kS = 0;
         public double kV = 0;
         public double kA = 0;
@@ -80,7 +80,7 @@ public final class MecanumDrive {
         public double maxAngVel = Math.PI; // shared with path
         public double maxAngAccel = Math.PI;
 
-        // path controller gains: step 8 (ManualFeedbackTuner). Try 1-10 for each "Gain".
+        // path controller gains: step 8 (Feedback Tuner). Try 1-10 for each "Gain".
         public double axialGain = 0.0;
         public double lateralGain = 0.0;
         public double headingGain = 0.0; // shared with turn
@@ -130,7 +130,7 @@ public final class MecanumDrive {
         // Road Runner's FRONT of the robot is the end where motorFrontLeft / motorFrontRight are.
         // NOTE: our TeleOp (RobotStructure) drives with the OTHER end as "forward". That's fine:
         // Road Runner only cares that these four names match the wheel positions relative to ITS front.
-        // Check with tuning step 1 (MecanumMotorDirectionDebugger): each button must spin the wheel it names.
+        // Check with tuning step 1 (Motor Directions): each button must spin the wheel it names.
         //   see https://ftc-docs.firstinspires.org/en/latest/hardware_and_software_configuration/configuring/index.html
         leftFront = hardwareMap.get(DcMotorEx.class, "motorFrontLeft");
         leftBack = hardwareMap.get(DcMotorEx.class, "motorBackLeft");
@@ -142,7 +142,7 @@ public final class MecanumDrive {
         rightBack.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         rightFront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        // TODO: confirm with tuning step 1 (MecanumMotorDirectionDebugger). Positive power must spin EVERY
+        // TODO: confirm with tuning step 1 (Motor Directions). Positive power must spin EVERY
         //   wheel so it pushes the robot toward Road Runner's front. These match botAutonomous (left side reversed).
         leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
         leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
