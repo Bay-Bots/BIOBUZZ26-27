@@ -42,7 +42,7 @@ import java.util.List;
  * Road Runner tuning op modes, set up for OUR robot only:
  *   mecanum drive + goBILDA Pinpoint Odometry Computer + two goBILDA 4-bar odometry pods
  *   (forward-rolling pod in the Pinpoint's X port, sideways-rolling pod in its Y port).
- * There is no OctoQuad, OTOS, third pod, or drive-motor-encoder tracking here.
+ * All position tracking comes from the Pinpoint; no other odometry hardware is supported here.
  *
  * On the Driver Station they're in the TeleOp list, group "RR Tuning", numbered in the order you run
  * them. The numbers match the steps in ROADRUNNER_GUIDE.md.

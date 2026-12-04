@@ -124,8 +124,11 @@ Line the robot up with a tile seam, press START, and push it straight forward **
 The motors are unlocked so the wheels roll freely. Read "ticks traveled".
 
 - Expect about **48,500 ticks** for 96 inches. `inPerTick` = inches ÷ ticks.
-- Within about 1% of the spec value: keep the spec value. Way off: check the pod cables and that the pods
-  are 4-bar pods.
+- Within about 1% of the spec value: keep the spec value.
+- About **32,300 ticks** instead: your pods are goBILDA **swingarm** pods, not 4-bar pods. Set
+  `inPerTick = 0.0029684340` in `MecanumDrive`. Step 6 re-measures the pod positions, so nothing else
+  needs changing.
+- Anything else way off: check the pod cables and the X/Y ports.
 
 ### Step 4: `4 ForwardRampLogger` (`kS`, `kV`)
 
