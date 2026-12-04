@@ -10,6 +10,12 @@ import com.noahbres.meepmeep.roadrunner.DefaultBotBuilder;
 import com.noahbres.meepmeep.roadrunner.DriveShim;
 import com.noahbres.meepmeep.roadrunner.entity.RoadRunnerBotEntity;
 
+import java.awt.Image;
+import java.io.IOException;
+import java.io.InputStream;
+
+import javax.imageio.ImageIO;
+
 /**
  * MeepMeep: preview a Road Runner auto on your laptop, no robot needed.
  *
@@ -27,9 +33,9 @@ import com.noahbres.meepmeep.roadrunner.entity.RoadRunnerBotEntity;
  * ROAD RUNNER COORDINATES (inches and radians)
  *   +x = the direction the robot faces at the start, +y = the robot's LEFT.
  *   Heading 0 = facing +x. Positive angles turn counter-clockwise (left): Math.toRadians(90) faces +y.
- *   This example uses start-relative coordinates: (0, 0) is wherever the robot starts (the middle of the
- *   window). In the window, +x points right and +y points up. The axis numbers are inches; the grid
- *   squares are 18" (FTC field tiles are 24").
+ *   In the window, (0, 0) is the center of the BIOBUZZ field, +x points right and +y points up, and the
+ *   axis numbers are inches. Each field tile is 24". This example uses start-relative coordinates, so it
+ *   starts in the middle of the field; for real autos, set START_POSE to where the robot really starts.
  */
 public class MeepMeepTesting {
 
@@ -43,7 +49,7 @@ public class MeepMeepTesting {
                 // Copy these from MecanumDrive.PARAMS so the preview moves like the real robot:
                 //   maxVel = maxWheelVel, maxAccel = maxProfileAccel, maxAngVel, maxAngAccel,
                 //   trackWidth = trackWidthTicks * inPerTick (inches).
-                // 15 is only a placeholder track width until AngularRampLogger measures the real one.
+                // 15 is only a placeholder track width until tuning step 6 (Angular Ramp) measures the real one.
                 // MeepMeep also slows down at maxAccel; the robot slows down at minProfileAccel (-30),
                 // so real runs take a little longer than the preview.
                 .setConstraints(50, 50, Math.PI, Math.PI, 15)
@@ -84,12 +90,27 @@ public class MeepMeepTesting {
 
         myBot.runAction(path);
 
-        // MeepMeep 0.1.7 has field pictures only up to the 2025-26 season, so we use a plain grid.
-        meepMeep.setBackground(MeepMeep.Background.GRID_GRAY)
-                .setDarkMode(true)
-                .setBackgroundAlpha(0.95f)
+        // Background: the BIOBUZZ field picture in MeepMeepTesting/src/main/resources/biobuzz-field.png.
+        // MeepMeep stretches it over the whole field (-72 to +72 in on both axes, (0, 0) = center).
+        // To use a different picture, replace that file with another square picture of the whole field.
+        Image field = loadField();
+        if (field != null) {
+            meepMeep.setBackground(field).setDarkMode(false);
+        } else {
+            meepMeep.setBackground(MeepMeep.Background.GRID_GRAY).setDarkMode(true);
+        }
+        meepMeep.setBackgroundAlpha(0.95f)
                 .addEntity(myBot)
                 .start();
+    }
+
+    /** Reads the BIOBUZZ field picture, or returns null (plain grid instead) if it's missing. */
+    private static Image loadField() {
+        try (InputStream in = MeepMeepTesting.class.getResourceAsStream("/biobuzz-field.png")) {
+            return in == null ? null : ImageIO.read(in);
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     // MeepMeep can't move real motors, so these stand-ins only take about as long as the real ones.

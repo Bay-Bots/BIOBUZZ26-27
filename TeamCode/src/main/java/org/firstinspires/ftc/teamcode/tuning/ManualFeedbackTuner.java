@@ -1,63 +1,97 @@
 package org.firstinspires.ftc.teamcode.tuning;
 
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import com.acmerobotics.roadrunner.Action;
 import com.acmerobotics.roadrunner.Pose2d;
-import com.acmerobotics.roadrunner.ftc.Actions;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
 import org.firstinspires.ftc.teamcode.MecanumDrive;
-import org.firstinspires.ftc.teamcode.TankDrive;
-import org.firstinspires.ftc.teamcode.ThreeDeadWheelLocalizer;
-import org.firstinspires.ftc.teamcode.TwoDeadWheelLocalizer;
 
+import java.util.Locale;
+
+/**
+ * Tuning step 8 (Feedback Tuner): drives forward and back DISTANCE inches over and over,
+ * correcting itself as it goes. Tune the gains with the gamepad while it runs; the Driver Hub
+ * shows how far off the robot was after each trip. (No FTC Dashboard needed.)
+ *
+ * Gamepad 1: D-pad UP/DOWN = pick a gain, D-pad RIGHT/LEFT = raise/lower it.
+ * Changes last until the robot restarts: write the final gains into MecanumDrive.java.
+ */
 public final class ManualFeedbackTuner extends LinearOpMode {
     public static double DISTANCE = 64;
+    public static double GAIN_STEP = 0.5;
+
+    private static final String[] GAIN_NAMES = {"axialGain", "lateralGain", "headingGain"};
 
     @Override
     public void runOpMode() throws InterruptedException {
-        if (TuningOpModes.DRIVE_CLASS.equals(MecanumDrive.class)) {
-            MecanumDrive drive = new MecanumDrive(hardwareMap, new Pose2d(0, 0, 0));
-            
-            if (drive.localizer instanceof TwoDeadWheelLocalizer) {
-                if (TwoDeadWheelLocalizer.PARAMS.perpXTicks == 0 && TwoDeadWheelLocalizer.PARAMS.parYTicks == 0) {
-                    throw new RuntimeException("Odometry wheel locations not set! Run AngularRampLogger to tune them.");
-                }
-            } else if (drive.localizer instanceof ThreeDeadWheelLocalizer) {
-                if (ThreeDeadWheelLocalizer.PARAMS.perpXTicks == 0 && ThreeDeadWheelLocalizer.PARAMS.par0YTicks == 0 && ThreeDeadWheelLocalizer.PARAMS.par1YTicks == 1) {
-                    throw new RuntimeException("Odometry wheel locations not set! Run AngularRampLogger to tune them.");
-                }
-            }
-            waitForStart();
-
-            while (opModeIsActive()) {
-                Actions.runBlocking(
-                    drive.actionBuilder(new Pose2d(0, 0, 0))
-                            .lineToX(DISTANCE)
-                            .lineToX(0)
-                            .build());
-            }
-        } else if (TuningOpModes.DRIVE_CLASS.equals(TankDrive.class)) {
-            TankDrive drive = new TankDrive(hardwareMap, new Pose2d(0, 0, 0));
-
-            if (drive.localizer instanceof TwoDeadWheelLocalizer) {
-                if (TwoDeadWheelLocalizer.PARAMS.perpXTicks == 0 && TwoDeadWheelLocalizer.PARAMS.parYTicks == 0) {
-                    throw new RuntimeException("Odometry wheel locations not set! Run AngularRampLogger to tune them.");
-                }
-            } else if (drive.localizer instanceof ThreeDeadWheelLocalizer) {
-                if (ThreeDeadWheelLocalizer.PARAMS.perpXTicks == 0 && ThreeDeadWheelLocalizer.PARAMS.par0YTicks == 0 && ThreeDeadWheelLocalizer.PARAMS.par1YTicks == 1) {
-                    throw new RuntimeException("Odometry wheel locations not set! Run AngularRampLogger to tune them.");
-                }
-            }
-            waitForStart();
-
-            while (opModeIsActive()) {
-                Actions.runBlocking(
-                    drive.actionBuilder(new Pose2d(0, 0, 0))
-                            .lineToX(DISTANCE)
-                            .lineToX(0)
-                            .build());
-            }
-        } else {
-            throw new RuntimeException();
+        MecanumDrive.Params params = MecanumDrive.PARAMS;
+        if (params.kV == 0 || params.trackWidthTicks == 0) {
+            throw new RuntimeException("Not tuned yet: do tuning steps 4 and 6 first "
+                    + "(kV and trackWidthTicks in MecanumDrive are still 0).");
         }
+
+        MecanumDrive drive = new MecanumDrive(hardwareMap, new Pose2d(0, 0, 0));
+
+        telemetry.addLine("Step 8: Feedback Tuner (axialGain, lateralGain, headingGain)");
+        telemetry.addLine(String.format(Locale.US,
+                "The robot drives forward and back %.0f in, over and over. Clear 8 ft in front.", DISTANCE));
+        telemetry.addLine("D-pad UP/DOWN = pick a gain, RIGHT/LEFT = change it.");
+        telemetry.update();
+
+        waitForStart();
+
+        int selected = 0;
+        String lastTrip = "Last trip: (first trip running)";
+        boolean lastUp = false, lastDown = false, lastLeft = false, lastRight = false;
+
+        while (opModeIsActive()) {
+            Action trip = drive.actionBuilder(new Pose2d(0, 0, 0))
+                    .lineToX(DISTANCE)
+                    .lineToX(0)
+                    .build();
+            double maxSideways = 0, maxTurn = 0;
+
+            boolean running = true;
+            while (opModeIsActive() && running) {
+                running = trip.run(new TelemetryPacket());
+
+                Pose2d pose = drive.localizer.getPose();
+                maxSideways = Math.max(maxSideways, Math.abs(pose.position.y));
+                maxTurn = Math.max(maxTurn, Math.abs(Math.toDegrees(pose.heading.toDouble())));
+
+                // Gamepad adjustments (once per press). The gains are used right away.
+                if (gamepad1.dpad_up && !lastUp) selected = (selected + 2) % 3;
+                if (gamepad1.dpad_down && !lastDown) selected = (selected + 1) % 3;
+                if (gamepad1.dpad_right && !lastRight) changeGain(params, selected, GAIN_STEP);
+                if (gamepad1.dpad_left && !lastLeft) changeGain(params, selected, -GAIN_STEP);
+                lastUp = gamepad1.dpad_up;
+                lastDown = gamepad1.dpad_down;
+                lastRight = gamepad1.dpad_right;
+                lastLeft = gamepad1.dpad_left;
+
+                double[] gains = {params.axialGain, params.lateralGain, params.headingGain};
+                for (int i = 0; i < 3; i++) {
+                    telemetry.addLine(String.format(Locale.US, "%s %s = %.1f",
+                            i == selected ? ">" : "  ", GAIN_NAMES[i], gains[i]));
+                }
+                telemetry.addLine(lastTrip);
+                telemetry.addLine("Raise a gain until the robot corrects quickly. Lower it if the robot shakes.");
+                telemetry.addLine("Push and twist the robot to test. Then write the gains in MecanumDrive.java.");
+                telemetry.update();
+            }
+
+            Pose2d end = drive.localizer.getPose();
+            lastTrip = String.format(Locale.US,
+                    "Last trip: ended %.1f in and %.1f deg off the start. Drifted up to %.1f in sideways, turned up to %.1f deg.",
+                    Math.hypot(end.position.x, end.position.y), Math.abs(Math.toDegrees(end.heading.toDouble())),
+                    maxSideways, maxTurn);
+        }
+    }
+
+    private static void changeGain(MecanumDrive.Params params, int which, double change) {
+        if (which == 0) params.axialGain = Math.max(0, params.axialGain + change);
+        if (which == 1) params.lateralGain = Math.max(0, params.lateralGain + change);
+        if (which == 2) params.headingGain = Math.max(0, params.headingGain + change);
     }
 }
