@@ -235,8 +235,10 @@ and click the green ▶ next to `public static void main`.
 `maxProfileAccel`, `maxAngVel`, `maxAngAccel`, and the track width in inches
 (`trackWidthTicks` × `inPerTick`). Then the preview's timing roughly matches the robot.
 
-MeepMeep 0.1.7 only has field pictures up to the 2025-26 season, so it shows a plain grid. The axis
-numbers are inches, and the grid squares are 18 inches.
+The background is the BIOBUZZ field picture in `MeepMeepTesting/src/main/resources/biobuzz-field.png`.
+MeepMeep stretches it over the whole field: (0, 0) is the center and the walls are at -72 and +72 inches.
+To use a different picture, replace that file with another square picture of the whole field. The
+example path is start-relative, so it starts in the middle of the field.
 
 ---
 
