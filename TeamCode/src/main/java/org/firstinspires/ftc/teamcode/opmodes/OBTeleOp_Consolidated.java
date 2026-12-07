@@ -14,6 +14,10 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
+import org.firstinspires.ftc.robotcore.external.navigation.Position;
+
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
@@ -31,7 +35,7 @@ import java.util.List;
  *   Right bumper (RB)     hold: run the intake backwards (wins if RT is held too)
  *   Left trigger (LT)     press: start the motor spin
  *   Left bumper (LB)      press: stop the motor spin (it coasts down)
- *   The camera turret needs no buttons: it finds the tag and stays on it by itself.
+ *   The camera turret needs no buttons: it finds the tags and aims at them by itself.
  *
  * DRIVE - the drive from "OB TeleOp + Shooter (Velocity)", copied here unchanged: RobotStructure's
  *   motor setup and driveFromGamepad(), and the X fast mode from that TeleOp's loop. The only
@@ -39,16 +43,21 @@ import java.util.List;
  *   "servoTrapRight"), which this TeleOp does not use. Because it is a copy, changing
  *   RobotStructure later does not change this TeleOp.
  *
- * PART A - LIMELIGHT TAG LOCK - copied unchanged from "Limelight Tag Lock + Auto RPM"
- *   (LimelightTagLockAutoRpm explains how it works and how to tune it). From Play, the turret
- *   looks for AprilTag 34, 35, 36 or 37, centers the camera on it, and stays locked on.
- *   The RGB light shows red while searching, yellow while centering, green when locked, and is
- *   off while the Limelight is not sending data.
+ * PART A - LIMELIGHT TAG LOCK - from "Limelight Tag Lock + Auto RPM" (LimelightTagLockAutoRpm
+ *   explains how it works and how to tune it), with two additions:
+ *   - It looks for AprilTags 30-33 as well as 34-37.
+ *   - Tags 30-33 and 34-37 are two separate rows of 4 tags side by side. Whichever tag of a row
+ *     the turret follows, it aims at the middle of the row (halfway between the row's 2nd and 3rd
+ *     tags), not at the tag itself. See TAG_ROWS and TAG_SPACING_IN.
+ *   From Play, the turret searches until it sees a tag, turns to aim at the middle of that tag's
+ *   row, and stays locked on. The RGB light shows red while searching, yellow while turning to
+ *   aim, green when locked, and is off while the Limelight is not sending data.
  *
- * PART B - AUTO RPM FROM TAG DISTANCE - the same as "Limelight Tag Lock + Auto RPM", except for
- *   the buttons: the motor does not spin until you press LT, and LB stops it. While it spins,
- *   its speed comes from the DISTANCE -> RPM table: DEFAULT_RPM until the camera has measured
- *   the distance to a tag, then the RPM for that distance. When the tag is out of view, it keeps
+ * PART B - AUTO RPM FROM TAG DISTANCE - the same as "Limelight Tag Lock + Auto RPM", except:
+ *   - The buttons: the motor does not spin until you press LT, and LB stops it.
+ *   - The distance is measured to the middle of the tag's row, where the turret aims.
+ *   While it spins, its speed comes from the DISTANCE -> RPM table: DEFAULT_RPM until the camera
+ *   has measured a distance, then the RPM for that distance. When the tag is out of view, it keeps
  *   the speed for the last distance measured.
  *
  * INTAKE - two motors that always get the same power: RT runs them, RB runs them backwards.
@@ -62,8 +71,10 @@ import java.util.List;
  *   - goBILDA RGB Indicator Light (optional)       "rgbLight"
  *   - The two intake motors                        "intakeLeft", "intakeRight"
  *
- * Before the first run, check the intake motor directions (INTAKE_LEFT_DIRECTION and
- * INTAKE_RIGHT_DIRECTION below).
+ * Before the first run, check:
+ *   - the intake motor directions (INTAKE_LEFT_DIRECTION and INTAKE_RIGHT_DIRECTION below)
+ *   - the order of the tags in each row and the space between them (TAG_ROWS and TAG_SPACING_IN
+ *     below). The Driver Station's "Row check" line measures both when two tags of a row are in view.
  */
 @TeleOp(name = "OB TeleOp Consolidated", group = "OB")
 public class OBTeleOp_Consolidated extends LinearOpMode {
@@ -115,11 +126,40 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     // =========================
     // PART A: AprilTag
-    // (PART A's settings are a copy of the ones in LimelightTagLockAutoRpm. Changing them there
-    // does not change this TeleOp.)
+    // (PART A's settings started as a copy of the ones in LimelightTagLockAutoRpm. Changing them
+    // there does not change this TeleOp.)
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
-    private static final int[] TARGET_TAG_IDS = { 34, 35, 36, 37 };   // the tags this program looks for
+    private static final int[] TARGET_TAG_IDS = { 30, 31, 32, 33, 34, 35, 36, 37 };   // the tags this program looks for
+
+    // =========================
+    // PART A: Aim at the middle of a row of tags
+    // =========================
+    // Tags 30-33 and 34-37 are two separate rows of 4 tags side by side. The turret aims at the
+    // middle of the row (halfway between its 2nd and 3rd tags), not at the tag it sees. How far to
+    // the side of the tag that is, as the camera sees it, is worked out each frame from the
+    // Limelight's 3D data (where the camera is compared to the tag), so the aim stays on the middle
+    // at any distance and from either side. The end tags (30, 33, 34, 37) are 1.5 spacings from the
+    // middle and the inner tags half a spacing. A tag in no row here is aimed at directly.
+    //
+    // Each row's tag IDs in order from LEFT to RIGHT, as seen when you face the tags.
+    // PLACEHOLDER ORDER, NOT CHECKED ON THE FIELD. With two tags of a row in view, the Driver
+    // Station's "Row check" line says whether the order is right. If a row is backwards here, the
+    // turret aims past the end of the row instead of at its middle.
+    private static final int[][] TAG_ROWS = {
+            { 30, 31, 32, 33 },
+            { 34, 35, 36, 37 },
+    };
+
+    // Distance between the centers of two neighboring tags in a row, in inches.
+    // PLACEHOLDER: measure it on the field. The "Row check" line also measures it.
+    private static final double TAG_SPACING_IN = 6.0;
+
+    // Which way the Limelight's 3D data counts sideways. Limelight's documentation says its X
+    // points to the right of the tag, as seen when you face the tag: true. Only change this if the
+    // "Row check" line says "3D SIDEWAYS IS BACKWARDS". It slightly changes the aim, and the
+    // distance to the middle of the row when the robot is off to one side.
+    private static final boolean TAG_X_POINTS_RIGHT = true;
 
     // A result older than this means the Limelight has stopped sending data
     private static final long MAX_RESULT_AGE_MS = 250;
@@ -277,12 +317,20 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private int searchDirection = +1;                 // +1: servo position going up, -1: going down
     private boolean goingAround = false;              // swinging around to the far side for a tag
     private double pastTheEndSec = 0;                 // how long the tag has stayed past an end of travel
-    private int followedTagId = NO_TAG;               // the tag (34-37) Sections 2 and 3 follow
+    private int followedTagId = NO_TAG;               // the tag Sections 2 and 3 aim with. It can change
+                                                      // to another tag of the same row (same aim spot).
 
     // What the camera sees on this loop
     private boolean limelightHasData;
     private LLResultTypes.FiducialResult tag;         // the target tag, or null if it is not in view
-    private double lastTx;                            // tx the last time the tag was in view
+    private double aimTx;                             // tx of the spot the turret aims at (the middle of
+                                                      // the tag's row), the last time the tag was in view
+
+    // Aim at the middle of the row (see TAG_ROWS)
+    private double aimOffsetDeg = 0.0;                // how far right of the tag that spot is, in camera degrees
+    private int aimOffsetTagId = NO_TAG;              // the tag aimOffsetDeg was worked out for
+    private boolean aimOffsetFresh = false;           // true: worked out from this frame's 3D data
+    private String rowCheck = "needs 2 tags of one row in view";   // the last "Row check" result
 
     private double lightShowing = RgbIndicatorLight.OFF;   // the color last sent to the light
 
@@ -612,9 +660,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     }
 
     /**
-     * Reads the floor distance to the tag being tracked, in inches, into rawDistanceIn (0 if
-     * there is no good reading this loop), and updates the smoothed distance the RPM is based
-     * on. Uses ShooterRpmTable's measurement, the same one LimelightTagLockAutoRpm uses.
+     * Reads the floor distance to the spot the turret aims at (the middle of the tag's row), in
+     * inches, into rawDistanceIn (0 if there is no good reading this loop), and updates the
+     * smoothed distance the RPM is based on. Uses ShooterRpmTable's measurement, the same one
+     * LimelightTagLockAutoRpm uses, moved over to the middle of the row.
      */
     private void measureDistance() {
         rawDistanceIn = 0.0;
@@ -626,6 +675,16 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         ShooterRpmTable.DistanceReading reading = ShooterRpmTable.measureFloorDistance(tag);
         lastTyDeg = tag.getTargetYDegrees();
         double distance = reading.inches;
+
+        // The 3D data also says where the camera is along the row, so measure to the middle of the
+        // row instead of to the tag. (Same as ShooterRpmTable's distance for a tag in no row.)
+        if (reading.source == ShooterRpmTable.DistanceSource.TAG_3D) {
+            Position camera = cameraFromTagInches(tag);
+            if (camera != null) {
+                distance = Math.hypot(sidewaysFromTag(camera) - inchesToRowMiddle(tag.getFiducialId()), camera.z);
+            }
+        }
+
         if (distance < MIN_VALID_DISTANCE_IN || distance > MAX_VALID_DISTANCE_IN) {
             noDataFromTag = true;
             return;
@@ -676,7 +735,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     // =====================================================================================
     // PART A, SECTION 1 - SEARCH
-    // The servo slowly sweeps the camera until it sees AprilTag 34, 35, 36 or 37.
+    // The servo slowly sweeps the camera until it sees one of the tags in TARGET_TAG_IDS (30-37).
     // =====================================================================================
     private void section1Search(double dt) {
         // While swinging around to the far side for a tag (see goAroundTheOtherWay), ignore tags
@@ -686,7 +745,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         }
         if (tag != null && goingAround) clearFilter();
         else if (tag != null) {
-            // Found one. Remember which, so Sections 2 and 3 stay on this tag.
+            // Found one. Remember which, so Sections 2 and 3 stay on this tag's row.
             followedTagId = tag.getFiducialId();
             onTargetSec = 0;
             pastTheEndSec = 0;
@@ -711,7 +770,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     // =====================================================================================
     // PART A, SECTION 2 - ALIGN
-    // The servo constantly adjusts its position to make tx = zero degrees.
+    // The servo constantly adjusts its position to make tx = zero degrees, where tx is the tx of
+    // the middle of the tag's row (see TAG_ROWS), not of the tag itself.
     // =====================================================================================
     private void section2Align(double dt) {
         if (tagIsLost()) {
@@ -730,7 +790,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         }
 
         // Turn by this frame's tx, so the turret keeps up with a moving tag
-        turnToward(tag.getTargetXDegrees(), dt);
+        turnToward(aimTx, dt);
 
         // Locked once the steady tx has stayed at zero for LOCK_CONFIRM_SEC. A tag just past the
         // end the turret is pressed against counts too: the turret is as close as it can get.
@@ -761,29 +821,37 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
         // The steady tx only leaves zero when the tag or the robot really moves (shaking alone
         // averages out), and only then does the turret turn to follow.
-        if (Math.abs(steadyTx) > ON_TARGET_DEG) turnToward(tag.getTargetXDegrees(), dt);
+        if (Math.abs(steadyTx) > ON_TARGET_DEG) turnToward(aimTx, dt);
     }
 
     // =====================================================================================
     // PART A - shared by the sections
     // =====================================================================================
 
-    /** Reads the newest Limelight result and picks out the tag the current section wants. */
+    /**
+     * Reads the newest Limelight result, picks out the tag the current section wants, and works
+     * out aimTx: the tx of the spot the turret aims at, the middle of that tag's row.
+     */
     private void lookForTag() {
         LLResult result = limelight.getLatestResult();
         limelightHasData = result != null && result.getStaleness() <= MAX_RESULT_AGE_MS;
 
-        tag = limelightHasData ? findTag(result.getFiducialResults()) : null;
+        List<LLResultTypes.FiducialResult> tagsInView = limelightHasData ? result.getFiducialResults() : null;
+        tag = findTag(tagsInView);
         if (tag == null) return;
 
-        lastTx = tag.getTargetXDegrees();
+        // Sections 2 and 3 may switch to another tag of the same row: it aims at the same spot
+        if (section != Section.SEARCH) followedTagId = tag.getFiducialId();
+
+        aimTx = tag.getTargetXDegrees() + aimOffsetFor(tag);
         sinceTagSeen.reset();
+        checkRow(tagsInView);
 
         // The SDK reads the Limelight more often than the camera takes pictures, so the same frame
         // can come back several times. Add each camera frame to the vibration filter only once.
         // (A timestamp of 0 means the Limelight did not send one: then every reading counts.)
         double frameTime = result.getTimestamp();
-        if (frameTime == 0 || frameTime != lastFrameTime) addToFilter(lastTx);
+        if (frameTime == 0 || frameTime != lastFrameTime) addToFilter(aimTx);
         lastFrameTime = frameTime;
     }
 
@@ -810,29 +878,199 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         steadyTx = sum / recentMedians.size();
     }
 
-    /** The wanted tag, or null. If more than one is in view, the biggest (closest) one. */
+    /** The wanted tag, or null. If more than one is in view, the best one (see isBetter). */
     private LLResultTypes.FiducialResult findTag(List<LLResultTypes.FiducialResult> tags) {
         if (tags == null) return null;
 
         LLResultTypes.FiducialResult best = null;
         for (LLResultTypes.FiducialResult candidate : tags) {
             if (!isWanted(candidate.getFiducialId())) continue;
-            if (best == null || candidate.getTargetArea() > best.getTargetArea()) best = candidate;
+            if (best == null || isBetter(candidate, best)) best = candidate;
         }
         return best;
     }
 
     /**
-     * Section 1 wants tag 34, 35, 36 or 37. Sections 2 and 3 want only the tag they are following,
-     * so the camera does not jump between tags when more than one is in view.
+     * Section 1 wants any tag in TARGET_TAG_IDS. Sections 2 and 3 want only the tags of the row
+     * they are following (every tag of a row aims at the same spot, the middle of the row), so the
+     * camera does not jump to the other row when both are in view.
      */
     private boolean isWanted(int tagId) {
-        if (section != Section.SEARCH) return tagId == followedTagId;
-
+        boolean isTarget = false;
         for (int targetId : TARGET_TAG_IDS) {
-            if (tagId == targetId) return true;
+            if (tagId == targetId) isTarget = true;
         }
-        return false;
+        return isTarget && (section == Section.SEARCH || inSameRow(tagId, followedTagId));
+    }
+
+    /**
+     * Which of two wanted tags to use. Section 1: the bigger (closer) one. Sections 2 and 3: the
+     * one nearer the middle of the row (it stays in view while the turret aims at the middle, and a
+     * TAG_SPACING_IN that is a little off moves its aim the least), then the one used on the last
+     * loop (so the aim does not switch back and forth between the two middle tags), then the bigger.
+     */
+    private boolean isBetter(LLResultTypes.FiducialResult a, LLResultTypes.FiducialResult b) {
+        if (section != Section.SEARCH) {
+            double aFromMiddle = Math.abs(inchesToRowMiddle(a.getFiducialId()));
+            double bFromMiddle = Math.abs(inchesToRowMiddle(b.getFiducialId()));
+            if (aFromMiddle != bFromMiddle) return aFromMiddle < bFromMiddle;
+            if (a.getFiducialId() == followedTagId) return true;
+            if (b.getFiducialId() == followedTagId) return false;
+        }
+        return a.getTargetArea() > b.getTargetArea();
+    }
+
+    // =====================================================================================
+    // PART A - aim at the middle of the row (see TAG_ROWS)
+    // =====================================================================================
+
+    /**
+     * How many degrees to the right of the tag, in the camera's picture, the middle of its row is
+     * (negative: to the left). Worked out from the Limelight's 3D data. A frame without 3D data
+     * keeps the last answer for the same tag; with no 3D data for this tag yet, it is 0 and the
+     * turret aims at the tag itself.
+     */
+    private double aimOffsetFor(LLResultTypes.FiducialResult tag) {
+        int id = tag.getFiducialId();
+        Position camera = cameraFromTagInches(tag);
+        aimOffsetFresh = camera != null;
+        if (camera != null) {
+            aimOffsetDeg = degreesToRowMiddle(camera, inchesToRowMiddle(id), tag.getTargetYDegrees());
+            aimOffsetTagId = id;
+        } else if (aimOffsetTagId != id) {
+            aimOffsetDeg = 0.0;
+            aimOffsetTagId = NO_TAG;
+        }
+        return aimOffsetDeg;
+    }
+
+    /**
+     * Degrees from the tag to the middle of its row, as the camera sees them: positive if the
+     * middle is to the right of the tag in the picture.
+     *
+     * @param camera     where the camera is compared to the tag (cameraFromTagInches)
+     * @param toMiddleIn how far right of the tag the middle of the row is (inchesToRowMiddle)
+     * @param tyDeg      the tag's ty
+     */
+    private static double degreesToRowMiddle(Position camera, double toMiddleIn, double tyDeg) {
+        if (toMiddleIn == 0.0) return 0.0;
+
+        // Seen from above: the camera is "right" inches to the right of the tag and "out" inches
+        // out from the wall. The angle between the tag and the middle, along the floor:
+        double right = sidewaysFromTag(camera);
+        double out = Math.abs(camera.z);
+        double alongFloor = Math.atan2(toMiddleIn - right, out) - Math.atan2(-right, out);
+
+        // The camera looks up (or down) at the tags, which makes a sideways angle look a little
+        // different in its picture: scale by the cosine of the angle up to the tag, over the
+        // cosine of ty. (A level camera: no change. A camera tilted up at the tag: a bit smaller.)
+        double floor = Math.hypot(camera.x, camera.z);
+        double cosUp = floor / Math.hypot(floor, camera.y);
+        return Math.toDegrees(alongFloor) * cosUp / Math.cos(Math.toRadians(tyDeg));
+    }
+
+    /**
+     * How far right of the tag (as seen when you face the tags) the middle of its row is, in
+     * inches. In a row of 4 the end tags are 1.5 spacings from the middle and the inner tags half a
+     * spacing. 0 for a tag in no row.
+     */
+    private static double inchesToRowMiddle(int tagId) {
+        int[] row = rowOf(tagId);
+        if (row == null) return 0.0;
+        return ((row.length - 1) / 2.0 - placeInRow(row, tagId)) * TAG_SPACING_IN;
+    }
+
+    /** The row in TAG_ROWS that a tag is in, or null if it is in none. */
+    private static int[] rowOf(int tagId) {
+        for (int[] row : TAG_ROWS) {
+            if (placeInRow(row, tagId) >= 0) return row;
+        }
+        return null;
+    }
+
+    /** Where a tag is in a row, counting from 0 at the left end, or -1 if it is not in the row. */
+    private static int placeInRow(int[] row, int tagId) {
+        for (int i = 0; i < row.length; i++) {
+            if (row[i] == tagId) return i;
+        }
+        return -1;
+    }
+
+    /** True if two tags are the same tag, or are in the same row. */
+    private static boolean inSameRow(int tagA, int tagB) {
+        if (tagA == tagB) return true;
+        int[] row = rowOf(tagA);
+        return row != null && row == rowOf(tagB);
+    }
+
+    /**
+     * Where the camera is compared to the tag, from the Limelight's 3D data (its "camera pose in
+     * target space"), in inches: x sideways along the wall, y down, z out from the wall. null if the
+     * Limelight sent no 3D data for the tag. The same reading ShooterRpmTable measures distance with.
+     */
+    private static Position cameraFromTagInches(LLResultTypes.FiducialResult tag) {
+        Pose3D pose = tag.getCameraPoseTargetSpace();
+        if (pose == null || pose.getPosition() == null) return null;
+
+        Position p = pose.getPosition().toUnit(DistanceUnit.INCH);
+        // All zeros means the Limelight did not send 3D data for this tag
+        if (p.x == 0.0 && p.y == 0.0 && p.z == 0.0) return null;
+        return p;
+    }
+
+    /** How far right of the tag the camera is, as seen when you face the tag (see TAG_X_POINTS_RIGHT). */
+    private static double sidewaysFromTag(Position camera) {
+        return TAG_X_POINTS_RIGHT ? camera.x : -camera.x;
+    }
+
+    /**
+     * The "Row check" on the Driver Station. With two or more tags of the tag's row in view, it
+     * takes the two that are farthest apart in TAG_ROWS and checks the settings against them:
+     *   - order: the one listed first in TAG_ROWS should be farther left in the camera's picture
+     *   - 3D sideways: the 3D data should put the camera farther right of the left tag than of the
+     *     right one (TAG_X_POINTS_RIGHT)
+     *   - spacing: how far apart the 3D data puts the two tags, over the spacings between them
+     * The result stays on the Driver Station until the next time two tags of a row are in view.
+     */
+    private void checkRow(List<LLResultTypes.FiducialResult> tagsInView) {
+        int[] row = rowOf(tag.getFiducialId());
+        if (row == null) return;
+
+        LLResultTypes.FiducialResult first = null;   // the one in view listed first in TAG_ROWS
+        LLResultTypes.FiducialResult last = null;    // ... and last
+        for (LLResultTypes.FiducialResult t : tagsInView) {
+            int place = placeInRow(row, t.getFiducialId());
+            if (place < 0) continue;
+            if (first == null || place < placeInRow(row, first.getFiducialId())) first = t;
+            if (last == null || place > placeInRow(row, last.getFiducialId())) last = t;
+        }
+        if (first == null || first.getFiducialId() == last.getFiducialId()) return;
+
+        int spacings = placeInRow(row, last.getFiducialId()) - placeInRow(row, first.getFiducialId());
+        boolean orderRight = first.getTargetXDegrees() < last.getTargetXDegrees();
+        String text = String.format("tags %d and %d: %s", first.getFiducialId(), last.getFiducialId(),
+                orderRight ? "order OK" : "ORDER IS BACKWARDS (reverse this row in TAG_ROWS)");
+
+        Position cameraFromFirst = cameraFromTagInches(first);
+        Position cameraFromLast = cameraFromTagInches(last);
+        if (cameraFromFirst == null || cameraFromLast == null) {
+            rowCheck = text + ", no 3D data to measure the spacing";
+            return;
+        }
+
+        // From the tag on the left in the picture, the camera should be farther right
+        double fartherRightOfLeftTag = orderRight
+                ? sidewaysFromTag(cameraFromFirst) - sidewaysFromTag(cameraFromLast)
+                : sidewaysFromTag(cameraFromLast) - sidewaysFromTag(cameraFromFirst);
+        text += fartherRightOfLeftTag > 0
+                ? ", 3D OK"
+                : ", 3D SIDEWAYS IS BACKWARDS (set TAG_X_POINTS_RIGHT to " + !TAG_X_POINTS_RIGHT + ")";
+
+        double spacing = Math.abs(cameraFromFirst.x - cameraFromLast.x) / spacings;
+        boolean spacingRight = Math.abs(spacing - TAG_SPACING_IN) <= 0.1 * TAG_SPACING_IN;
+        rowCheck = text + String.format(spacingRight
+                ? ", spacing %.1f in (TAG_SPACING_IN %.1f)"
+                : ", SPACING %.1f in, BUT TAG_SPACING_IN IS %.1f", spacing, TAG_SPACING_IN);
     }
 
     /**
@@ -927,7 +1165,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     /** Back to Section 1, sweeping first toward the side where the tag was last seen. */
     private void goBackToSearch() {
-        boolean lastSeenOnRight = lastTx > 0;
+        boolean lastSeenOnRight = aimTx > 0;
         searchDirection = (lastSeenOnRight == HIGHER_POSITION_TURNS_RIGHT) ? +1 : -1;
         followedTagId = NO_TAG;
         goingAround = false;
@@ -947,13 +1185,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         telemetry.addLine();
         switch (section) {
             case SEARCH:
-                telemetry.addData("Section", "1 - SEARCHING for AprilTag %s", targetIdsText());
+                telemetry.addData("Section", "1 - SEARCHING for AprilTag %s", idsText(TARGET_TAG_IDS, " or "));
                 break;
             case ALIGN:
-                telemetry.addData("Section", "2 - ALIGNING on AprilTag %d", followedTagId);
+                telemetry.addData("Section", "2 - ALIGNING on %s", followedText());
                 break;
             case LOCKED:
-                telemetry.addData("Section", "3 - LOCKED on AprilTag %d", followedTagId);
+                telemetry.addData("Section", "3 - LOCKED on %s", followedText());
                 break;
         }
 
@@ -962,8 +1200,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         } else if (tag == null) {
             telemetry.addData("tx", "tag not in view");
         } else {
-            telemetry.addData("tx", "%s (this frame %.1f)", txText(steadyTx), tag.getTargetXDegrees());
+            telemetry.addData("tx", "%s (this frame %.1f)", txText(steadyTx), aimTx);
+            telemetry.addData("Aim", aimText());
         }
+        telemetry.addData("Row check", rowCheck);
 
         telemetry.addData("Turret", turretText());
         telemetry.addData("Light", lightText());
@@ -975,8 +1215,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         if (rawDistanceIn > 0.0) {
             telemetry.addData("Floor distance", "%.1f in (smoothed %.1f in)", rawDistanceIn, smoothedDistanceIn);
             telemetry.addData("Measured with", distanceSource == ShooterRpmTable.DistanceSource.TAG_3D
-                    ? "Limelight 3D data"
-                    : String.format("ty estimate (ty %.1f deg, no 3D data from Limelight)", lastTyDeg));
+                    ? "Limelight 3D data, " + (rowOf(tag.getFiducialId()) != null ? "to the middle of the row" : "to the tag")
+                    : String.format("ty estimate (ty %.1f deg, no 3D data from Limelight), to the tag", lastTyDeg));
         } else if (noDataFromTag) {
             telemetry.addData("Floor distance", "CAN'T MEASURE: " + ShooterRpmTable.noDistanceHelp());
         } else if (haveDistance) {
@@ -1015,13 +1255,41 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         return String.format("%.1f deg %s of center", Math.abs(txDegrees), txDegrees > 0 ? "right" : "left");
     }
 
-    /** "34, 35, 36 or 37" */
-    private static String targetIdsText() {
-        StringBuilder ids = new StringBuilder();
-        for (int i = 0; i < TARGET_TAG_IDS.length; i++) {
-            if (i > 0) ids.append(i == TARGET_TAG_IDS.length - 1 ? " or " : ", ");
-            ids.append(TARGET_TAG_IDS[i]);
+    /** What Sections 2 and 3 aim at: "the middle of tags 30-33 (using tag 31)", or "AprilTag 37" */
+    private String followedText() {
+        int[] row = rowOf(followedTagId);
+        if (row == null) return "AprilTag " + followedTagId;
+        return String.format("the middle of tags %s (using tag %d)", idsText(row, " and "), followedTagId);
+    }
+
+    /** Where the turret aims this frame, and how the spot was found. */
+    private String aimText() {
+        int id = tag.getFiducialId();
+        int[] row = rowOf(id);
+        if (row == null) return String.format("tag %d itself (it is in no row in TAG_ROWS)", id);
+        if (aimOffsetTagId != id) {
+            return String.format("tag %d ITSELF: no 3D data from the Limelight, so it can't find the middle"
+                    + " of the row (check the AprilTag pipeline's 3D settings)", id);
         }
-        return ids.toString();
+        String text = String.format("middle of tags %s, %.1f deg %s of tag %d", idsText(row, " and "),
+                Math.abs(aimOffsetDeg), aimOffsetDeg >= 0 ? "right" : "left", id);
+        return aimOffsetFresh ? text : text + " (from an earlier frame: no 3D data in this one)";
+    }
+
+    /** Tag IDs for the Driver Station: "30-37" if they count up or down by 1, else "30, 32 or 35". */
+    private static String idsText(int[] ids, String lastSeparator) {
+        boolean countsByOne = ids.length >= 3;
+        for (int i = 1; i < ids.length; i++) {
+            int step = ids[i] - ids[i - 1];
+            if (Math.abs(step) != 1 || step != ids[1] - ids[0]) countsByOne = false;
+        }
+        if (countsByOne) return ids[0] + "-" + ids[ids.length - 1];
+
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < ids.length; i++) {
+            if (i > 0) text.append(i == ids.length - 1 ? lastSeparator : ", ");
+            text.append(ids[i]);
+        }
+        return text.toString();
     }
 }
