@@ -65,8 +65,9 @@ public final class MecanumDrive {
 
         // feedforward parameters (in tick units)
         // kS, kV: step 4 (Forward Ramp). kA: step 7 (Feedforward Tuner).
-        public double kS = 0;
-        public double kV = 0;
+        // kS and kV measured with step 4 in December 2026.
+        public double kS = 0.9206;
+        public double kV = 0.0003882;
         public double kA = 0;
 
         // path profile parameters (in inches)
