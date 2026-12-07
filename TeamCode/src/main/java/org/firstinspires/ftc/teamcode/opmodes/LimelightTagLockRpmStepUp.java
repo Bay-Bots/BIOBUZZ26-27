@@ -18,10 +18,10 @@ import java.util.Arrays;
 import java.util.List;
 
 /*
- * Limelight Tag Lock + Motor RPM Step Up, combined into one OpMode.
+ * Limelight Tag Lock + Motor RPM Step Up, combined into one OpMode, with the intake.
  * (LimelightTagLock.java and OBMotorRpmStepUp.java, running side by side.)
  *
- * The two parts run at the same time and do not affect each other:
+ * The parts run at the same time and do not affect each other:
  *
  * PART A - LIMELIGHT TAG LOCK (automatic, no buttons)
  *   The Limelight 3A is on a turret that a servo turns left and right. It finds AprilTag
@@ -53,6 +53,14 @@ import java.util.List;
  *     - B:               -100 RPM (bottoms out at 100 RPM; use Dpad down to fully stop)
  *     - Dpad down:       STOP (motor coasts down)
  *     - A while stopped: restart at 2500 RPM
+ *   The Driver Station also shows the floor distance to the tag, measured the same way as in
+ *   "Limelight Tag Lock + Auto RPM" (see ShooterRpmTable). It does not change the speed. To fill
+ *   in the auto RPM programs' DISTANCE -> RPM table: at each distance, step the RPM until the
+ *   shots land, then write down the floor distance and the target RPM.
+ *
+ * PART C - INTAKE (gamepad1), two motors that always get the same power
+ *     - Right trigger (RT), hold:  run the intake
+ *     - Right bumper (RB), hold:   run the intake backwards (wins if RT is held too)
  *
  * Robot Configuration:
  *   - Limelight 3A (plugged into USB, listed with the webcams)        name: "limelight"
@@ -60,11 +68,13 @@ import java.util.List;
  *     turns the turret, on a servo port, type Servo                   name: "camServo"
  *   - goBILDA 6000 RPM motor, on a motor port                         name: "spinMotor"
  *   - goBILDA RGB Indicator Light, on a servo port, type Servo        name: "rgbLight"
+ *   - The two intake motors, on motor ports                           names: "intakeLeft", "intakeRight"
  *
  * Limelight pipeline (set up in the Limelight web interface):
  *   - PIPELINE_INDEX must be an AprilTag pipeline (family 36h11)
  *
- * Before the first run, check the "Camera servo" settings below:
+ * Before the first run, check the intake motor directions (INTAKE_LEFT_DIRECTION and
+ * INTAKE_RIGHT_DIRECTION below), and the "Camera servo" settings below:
  *   - SERVO_START_POS (0.32) and TURRET_TRAVEL_DEG (360): Init sends the turret to servo 0.32,
  *     and it turns at most 360 degrees from there (servo 0.32 to 0.97), sweeping back and forth
  *     across that range in Section 1. Lower TURRET_TRAVEL_DEG if the cable gets pulled tight.
@@ -82,10 +92,14 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     // =========================
     // Hardware names (must match the Robot Configuration)
     // =========================
-    private static final String LIMELIGHT_NAME = "limelight";
-    private static final String CAM_SERVO_NAME = "camServo";
-    private static final String MOTOR_NAME     = "spinMotor";
-    private static final String LIGHT_NAME     = "rgbLight";
+    private static final String LIMELIGHT_NAME    = "limelight";
+    private static final String CAM_SERVO_NAME    = "camServo";
+    private static final String MOTOR_NAME        = "spinMotor";
+    private static final String LIGHT_NAME        = "rgbLight";
+    private static final String INTAKE_LEFT_NAME  = "intakeLeft";
+    private static final String INTAKE_RIGHT_NAME = "intakeRight";
+
+    private static final String BUTTONS_TEXT = "A: +100 | B: -100 | Dpad down: STOP | RT: intake | RB: intake backwards";
 
     // =========================
     // PART A: AprilTag
@@ -194,12 +208,44 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     private static final DcMotorSimple.Direction MOTOR_DIRECTION = DcMotorSimple.Direction.FORWARD;
 
     // =========================
+    // PART B: Distance to the tag (shown on the Driver Station; it does not change the speed)
+    // =========================
+    // Smooths out jitter in the distance reading, the same as in LimelightTagLockAutoRpm.
+    // 1.0 = no smoothing (follows every reading), smaller = smoother but slower to react.
+    private static final double DISTANCE_SMOOTHING = 0.3;
+
+    // Readings outside this range are treated as bad data and ignored
+    private static final double MIN_VALID_DISTANCE_IN = 2.0;     // 0 means the Limelight sent no 3D data
+    private static final double MAX_VALID_DISTANCE_IN = 400.0;
+
+    // =========================
+    // PART C: Intake (the same settings as OB TeleOp Consolidated; changing them there does not
+    // change this program)
+    // =========================
+    // A trigger counts as pressed once it is pushed in past this far (0 = let go, 1 = all the way)
+    private static final double TRIGGER_PRESSED = 0.5;
+
+    // Power for RT (in) and RB (backwards), from 0 to 1
+    private static final double INTAKE_POWER         = 1.0;
+    private static final double INTAKE_REVERSE_POWER = 1.0;
+
+    // Which way each intake motor turns. CHECK THESE BEFORE THE FIRST RUN, with the robot on a
+    // stand: hold RT and watch both motors. Flip the one that turns the wrong way. If RT pushes
+    // game pieces out instead of pulling them in, flip both. If the two motors turn the same
+    // roller (geared or chained together) and one is set the wrong way, they fight each other and
+    // the intake hums without turning: let go of RT right away and flip one of them.
+    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.FORWARD;
+    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.REVERSE;
+
+    // =========================
     // Hardware
     // =========================
     private Limelight3A limelight;
     private Servo camServo;
     private Servo light;                              // RGB indicator light, or null if not configured
     private DcMotorEx motor;
+    private DcMotorEx intakeLeft;
+    private DcMotorEx intakeRight;
 
     // =========================
     // PART A state
@@ -238,11 +284,35 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     private boolean prevA = false;
     private boolean prevB = false;
 
+    // Distance to the tag (for the Driver Station)
+    private boolean haveDistance = false;    // true once a good distance has been measured
+    private double smoothedDistanceIn = 0.0; // filtered distance
+    private double rawDistanceIn = 0.0;      // this loop's reading (0 if none)
+    private boolean noDataFromTag = false;   // tag in view but no usable distance from it
+    private ShooterRpmTable.DistanceSource distanceSource = ShooterRpmTable.DistanceSource.NONE;
+    private double lastTyDeg = 0.0;          // ty of the tag this loop, for the Driver Station
+
+    // =========================
+    // PART C state
+    // =========================
+    private double intakePower = 0.0;        // the power the intake motors were last given
+
     @Override
     public void runOpMode() {
         limelight = hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME);
         camServo = hardwareMap.get(Servo.class, CAM_SERVO_NAME);
         motor = hardwareMap.get(DcMotorEx.class, MOTOR_NAME);
+
+        // Intake. BRAKE so the rollers stop right away when you let go.
+        intakeLeft = hardwareMap.get(DcMotorEx.class, INTAKE_LEFT_NAME);
+        intakeRight = hardwareMap.get(DcMotorEx.class, INTAKE_RIGHT_NAME);
+        intakeLeft.setDirection(INTAKE_LEFT_DIRECTION);
+        intakeRight.setDirection(INTAKE_RIGHT_DIRECTION);
+        intakeLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        intakeRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        intakeLeft.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        intakeRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        setIntakePower(0.0);
 
         // Motor setup. FLOAT so it coasts to a stop instead of slamming the brakes at high RPM.
         motor.setDirection(MOTOR_DIRECTION);
@@ -275,7 +345,7 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
         telemetry.addData("Status", "Ready. Press Play to search for AprilTag %s", targetIdsText());
         telemetry.addData("Light", lightText());
         telemetry.addLine("Motor starts at 2500 RPM on Play");
-        telemetry.addLine("A: +100 | B: -100 | Dpad down: STOP");
+        telemetry.addLine(BUTTONS_TEXT);
         telemetry.update();
 
         waitForStart();
@@ -304,15 +374,41 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
             camServo.setPosition(servoPosition);
             setLight(lightColor());
 
-            // PART B: Motor RPM step up
+            // PART B: Motor RPM step up, and the distance to the tag for the Driver Station
             updateMotor();
+            measureDistance();
+
+            // PART C: Intake (RT runs it, RB runs it backwards)
+            updateIntake();
 
             showTelemetry();
         }
 
         motor.setPower(0.0);
+        setIntakePower(0.0);
         setLight(RgbIndicatorLight.OFF);
         limelight.stop();
+    }
+
+    // =====================================================================================
+    // PART C - INTAKE - RT runs it, RB runs it backwards. RB wins if both are held, so a stuck
+    // game piece can be pushed back out without letting go of RT first.
+    // =====================================================================================
+    private void updateIntake() {
+        if (gamepad1.right_bumper) {
+            setIntakePower(-INTAKE_REVERSE_POWER);
+        } else if (gamepad1.right_trigger > TRIGGER_PRESSED) {
+            setIntakePower(INTAKE_POWER);
+        } else {
+            setIntakePower(0.0);
+        }
+    }
+
+    /** Both intake motors always get the same power. */
+    private void setIntakePower(double power) {
+        intakePower = power;
+        intakeLeft.setPower(power);
+        intakeRight.setPower(power);
     }
 
     // =====================================================================================
@@ -348,6 +444,36 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
             motor.setPower(0.0);
         } else {
             motor.setVelocity(rpmToTicksPerSec(targetRpm));
+        }
+    }
+
+    /**
+     * Reads the floor distance to the tag being tracked, in inches, into rawDistanceIn (0 if
+     * there is no good reading this loop), and updates the smoothed distance. The same
+     * measurement as LimelightTagLockAutoRpm, so the distances shown here match its table.
+     */
+    private void measureDistance() {
+        rawDistanceIn = 0.0;
+        noDataFromTag = false;
+        distanceSource = ShooterRpmTable.DistanceSource.NONE;
+        if (tag == null) return;
+
+        // 3D data if the Limelight sends it, otherwise the ty estimate (see ShooterRpmTable)
+        ShooterRpmTable.DistanceReading reading = ShooterRpmTable.measureFloorDistance(tag);
+        lastTyDeg = tag.getTargetYDegrees();
+        double distance = reading.inches;
+        if (distance < MIN_VALID_DISTANCE_IN || distance > MAX_VALID_DISTANCE_IN) {
+            noDataFromTag = true;
+            return;
+        }
+
+        rawDistanceIn = distance;
+        distanceSource = reading.source;
+        if (!haveDistance) {
+            smoothedDistanceIn = distance;   // first reading: start the filter right there
+            haveDistance = true;
+        } else {
+            smoothedDistanceIn += DISTANCE_SMOOTHING * (distance - smoothedDistanceIn);
         }
     }
 
@@ -621,7 +747,7 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     }
 
     // =====================================================================================
-    // Telemetry (both parts)
+    // Telemetry (all parts)
     // =====================================================================================
     private void showTelemetry() {
         // PART A: Limelight
@@ -648,16 +774,33 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
         telemetry.addData("Turret", turretText());
         telemetry.addData("Light", lightText());
 
-        // PART B: Motor
+        // PART B: Distance (the same lines as Limelight Tag Lock + Auto RPM) and motor
         double actualRpm = ticksPerSecToRpm(motor.getVelocity());
 
         telemetry.addLine();
+        if (rawDistanceIn > 0.0) {
+            telemetry.addData("Floor distance", "%.1f in (smoothed %.1f in)", rawDistanceIn, smoothedDistanceIn);
+            telemetry.addData("Measured with", distanceSource == ShooterRpmTable.DistanceSource.TAG_3D
+                    ? "Limelight 3D data"
+                    : String.format("ty estimate (ty %.1f deg, no 3D data from Limelight)", lastTyDeg));
+        } else if (noDataFromTag) {
+            telemetry.addData("Floor distance", "CAN'T MEASURE: " + ShooterRpmTable.noDistanceHelp());
+        } else if (haveDistance) {
+            telemetry.addData("Floor distance", "tag not in view (last %.1f in)", smoothedDistanceIn);
+        } else {
+            telemetry.addData("Floor distance", "no tag seen yet");
+        }
+
         telemetry.addData("Motor", motorStopped ? "STOPPED (press A to restart at 2500)" : "RUNNING");
         telemetry.addData("Target RPM", "%.0f", motorStopped ? 0.0 : targetRpm);
         telemetry.addData("Actual RPM", "%.0f", actualRpm);
         if (!motorStopped && targetRpm >= MAX_RPM) telemetry.addLine("At max (6000 RPM)");
         if (!motorStopped && targetRpm <= MIN_RPM) telemetry.addLine("At min (100 RPM) - Dpad down to stop");
-        telemetry.addLine("A: +100 | B: -100 | Dpad down: STOP");
+
+        // PART C: Intake
+        telemetry.addLine();
+        telemetry.addData("Intake", intakePower > 0.0 ? "IN (RT)" : intakePower < 0.0 ? "BACKWARDS (RB)" : "off");
+        telemetry.addLine(BUTTONS_TEXT);
 
         telemetry.update();
     }
