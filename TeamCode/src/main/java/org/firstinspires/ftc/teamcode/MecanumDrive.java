@@ -62,7 +62,8 @@ public final class MecanumDrive {
         // forward speed.
         public double lateralInPerTick = 0.0014890;
         // trackWidthTicks: step 6 (Angular Ramp).
-        public double trackWidthTicks = 0;
+        // Measured December 2026 (about 13.8 in).
+        public double trackWidthTicks = 6952.5;
 
         // feedforward parameters (in tick units)
         // kS, kV: step 4 (Forward Ramp). kA: step 7 (Feedforward Tuner).

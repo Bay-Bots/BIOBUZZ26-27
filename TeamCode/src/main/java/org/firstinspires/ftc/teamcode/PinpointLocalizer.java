@@ -40,13 +40,16 @@ public final class PinpointLocalizer implements Localizer {
         //
         // parYTicks: how far LEFT of center the PARALLEL (forward-rolling, Pinpoint "X") pod is.
         //            Right of center is negative.
-        //            Start value: -157 mm (pod 157 mm to the right of center) = -3123.4 ticks
-        public double parYTicks = -3123.4;
+        //            Measured with step 6 in December 2026: 147 mm right of center.
+        //            (January tape measure: -157 mm = -3123.4 ticks.)
+        public double parYTicks = -2926.6;
 
         // perpXTicks: how far FORWARD of center the PERPENDICULAR (sideways-rolling, Pinpoint "Y") pod is.
         //             Behind center is negative.
-        //             Start value: 15 mm forward of center = 298.4 ticks
-        public double perpXTicks = 298.4;
+        //             Measured with step 6 in December 2026: 45 mm BEHIND center.
+        //             (January tape measure: 15 mm forward = 298.4 ticks. If the 2b spin check drifts,
+        //             measure where this pod really is.)
+        public double perpXTicks = -904.9;
     }
 
     public static Params PARAMS = new Params();
