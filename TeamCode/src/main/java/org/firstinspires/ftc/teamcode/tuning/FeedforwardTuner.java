@@ -27,7 +27,15 @@ import java.util.Locale;
  * Changes last until the robot restarts: write the final kV and kA into MecanumDrive.java.
  */
 public final class FeedforwardTuner extends LinearOpMode {
-    public static double DISTANCE = 64;
+    /** Length of each trip, inches. With the limits below it needs about 6 ft of clear floor. */
+    public static double DISTANCE = 48;
+    /**
+     * Top speed for this test (in/s) and how fast it speeds up and slows down (in/s per second).
+     * Lower than the robot's path limits (maxWheelVel 50) so the test is calmer and fits in less
+     * space. kV and kA tuned here still work at full speed.
+     */
+    public static double MAX_SPEED = 30;
+    public static double MAX_ACCEL = 30;
     /** A speed error smaller than this (in/s) counts as OK. */
     public static double OK_ERROR = 1.0;
 
@@ -39,8 +47,10 @@ public final class FeedforwardTuner extends LinearOpMode {
         }
 
         MecanumDrive drive = new MecanumDrive(hardwareMap, new Pose2d(0, 0, 0));
-        TimeProfile profile = new TimeProfile(Profiles.constantProfile(
-                DISTANCE, 0.0, params.maxWheelVel, params.minProfileAccel, params.maxProfileAccel).baseProfile);
+        TimeProfile profile = new TimeProfile(Profiles.constantProfile(DISTANCE, 0.0,
+                Math.min(MAX_SPEED, params.maxWheelVel),
+                Math.max(-MAX_ACCEL, params.minProfileAccel),
+                Math.min(MAX_ACCEL, params.maxProfileAccel)).baseProfile);
         double peakSpeed = 0;
         for (double t = 0; t <= profile.duration; t += 0.01) {
             peakSpeed = Math.max(peakSpeed, profile.get(t).get(1));
@@ -48,7 +58,8 @@ public final class FeedforwardTuner extends LinearOpMode {
 
         telemetry.addLine("Step 7: Feedforward Tuner (kA, and fine-tunes kV)");
         telemetry.addLine(String.format(Locale.US,
-                "The robot drives forward and back %.0f in, over and over. Clear 8 ft in front.", DISTANCE));
+                "The robot drives forward and back %.0f in (up to %.0f in/s), over and over. Clear 6 ft in front.",
+                DISTANCE, Math.min(MAX_SPEED, params.maxWheelVel)));
         telemetry.addLine("D-pad UP/DOWN = kA, RIGHT/LEFT = kV. Y = pause, B = resume.");
         telemetry.update();
 

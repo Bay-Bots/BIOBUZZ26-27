@@ -170,7 +170,9 @@ Two differences from Road Runner's angular-ramp web page, on purpose:
 
 ### Step 7: `7 Feedforward Tuner` (`kA`, and fine-tuning `kV`)
 
-The robot drives forward and back **64 inches** over and over, so clear about 8 ft. After each trip,
+The robot drives forward and back **48 inches** at up to **30 in/s**, over and over, so clear about 6 ft.
+(That's slower than real paths on purpose; `MAX_SPEED` and `DISTANCE` at the top of
+`FeedforwardTuner.java` change it. The `kV` and `kA` you find still work at full speed.) After each trip,
 the screen says how far the robot's speed was from the plan, and what to press:
 
 - **Speeding up** off: D-pad **UP** / **DOWN** raises or lowers `kA`.
@@ -183,7 +185,8 @@ Write the final `kV` and `kA` into `MecanumDrive`.
 
 ### Step 8: `8 Feedback Tuner` (correction gains)
 
-The robot drives the same 64 inches back and forth, now correcting itself.
+The robot drives the same 48 inches back and forth at up to 30 in/s (clear about 6 ft), now correcting
+itself. (`MAX_SPEED` and `DISTANCE` at the top of `ManualFeedbackTuner.java` change it.)
 
 - D-pad **UP/DOWN** picks `axialGain` (front/back), `lateralGain` (sideways) or `headingGain`
   (rotation). D-pad **RIGHT/LEFT** raises or lowers it by 0.5.
