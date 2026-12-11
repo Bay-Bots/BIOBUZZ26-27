@@ -178,8 +178,12 @@ the screen says how far the robot's speed was from the plan, and what to press:
 - **Speeding up** off: D-pad **UP** / **DOWN** raises or lowers `kA`.
 - **Top speed** off: D-pad **RIGHT** / **LEFT** raises or lowers `kV`.
 - Keep going until both lines say OK.
-- The robot drifts (there's no correction yet). Press **Y** to pause and drive it back by hand, then
-  **B** to resume.
+- To stay under control, the robot holds its heading and stays on its line while it drives (only its
+  forward speed is left uncorrected, since that's what this step measures), and between trips it
+  drives back to the exact start point.
+- If it still gets more than 8 in off its line or turns more than 20 degrees, it stops. Put it back at
+  the start, facing the same way, and press **B**.
+- Press **Y** any time to pause and drive by hand; put it at the start and press **B** to go again.
 
 Write the final `kV` and `kA` into `MecanumDrive`.
 
@@ -188,11 +192,14 @@ Write the final `kV` and `kA` into `MecanumDrive`.
 The robot drives the same 48 inches back and forth at up to 30 in/s (clear about 6 ft), now correcting
 itself. (`MAX_SPEED` and `DISTANCE` at the top of `ManualFeedbackTuner.java` change it.)
 
+- If all three gains are still 0, they start at 2 so the robot is under control from the first trip.
 - D-pad **UP/DOWN** picks `axialGain` (front/back), `lateralGain` (sideways) or `headingGain`
   (rotation). D-pad **RIGHT/LEFT** raises or lowers it by 0.5.
 - Raise each one until the robot corrects quickly without shaking. After each trip the screen shows how
   far it ended from the start and how much it drifted.
 - Push and twist the robot while it runs to check that it recovers.
+- If it gets more than 8 in off its line, it stops (lower the gain you raised last if it was shaking).
+  Put it back at the start and press **B**.
 - Leave the three `...VelGain` values at 0.
 
 Write the final gains into `MecanumDrive`.
