@@ -18,10 +18,12 @@ import java.util.Locale;
 
 /*
  * The shooter's DISTANCE -> RPM table, and how distance to the AprilTag is measured.
- * This is not an OpMode. It is shared by two OpModes so they always agree:
+ * This is not an OpMode. It is shared by the OpModes that measure distance, so they always agree:
  *
- *   - ShooterDistanceTuner fills in the table with test shots and saves it on the Robot Controller.
- *   - LimelightTagLockAutoRpm loads the saved table and sets the motor speed from it.
+ *   - LimelightTagLockRpmStepUp shows the distance while you step the RPM by hand, to find the
+ *     right RPM for each distance.
+ *   - LimelightTagLockAutoRpm and OBTeleOp_Consolidated set the motor speed from the table for
+ *     the distance they measure (OBTeleOp_Consolidated measures to the middle of the row of tags).
  *
  * DISTANCE = the distance along the floor from the spot directly under the center of the
  * AprilTag to the spot directly under the Limelight's lens, in inches. The tag must be mounted
@@ -58,8 +60,8 @@ public final class ShooterRpmTable {
 
     /**
      * How far the Limelight is tilted UP from level, in degrees (negative if tilted down).
-     * Hard to measure by hand: the Shooter Distance Tuner's "Tilt check" line shows the value
-     * that matches where you put the robot.
+     * Hard to measure by hand: tiltForKnownDistanceDeg() below works it out from a distance you
+     * measured with a tape measure.
      */
     public static final double CAMERA_TILT_DEG = 15.0;
 

@@ -60,11 +60,12 @@ import java.util.List;
  *     - Dpad down:       STOP (motor coasts down)
  *     - A while stopped: restart (back to automatic speed)
  *
- *   WHERE THE TABLE COMES FROM: run the "Shooter Distance Tuner" OpMode (ShooterDistanceTuner).
- *   It has you take test shots from several distances and saves the table on the Robot
- *   Controller. This OpMode loads that saved table when it starts. If there is no saved table,
- *   it uses the built-in TABLE_DISTANCE_IN / TABLE_RPM below, whose RPMs are placeholders.
- *   The Driver Station shows which table is in use.
+ *   WHERE THE TABLE COMES FROM: the built-in TABLE_DISTANCE_IN / TABLE_RPM below, whose RPMs are
+ *   placeholders until you fill them in. To find the real RPMs, run "Limelight Tag Lock + RPM
+ *   Step Up": at each distance, step the RPM until the shots land, then write down the floor
+ *   distance and the target RPM it shows. If a table is saved on the Robot Controller
+ *   (/sdcard/FIRST/settings/shooter_rpm_table.csv, see ShooterRpmTable), this OpMode uses that
+ *   one instead. The Driver Station shows which table is in use.
  *
  *   HOW DISTANCE IS MEASURED: see ShooterRpmTable. By default, from the Limelight's 3D AprilTag
  *   data (DISTANCE_METHOD there can switch to an estimate from ty and the camera geometry).
@@ -208,13 +209,14 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     private static final double DEFAULT_RPM = 2500.0;
 
     // =========================
-    // PART B: Built-in DISTANCE -> RPM table. ONLY USED IF THERE IS NO TABLE SAVED BY THE
-    // SHOOTER DISTANCE TUNER. THE RPM NUMBERS ARE PLACEHOLDERS.
+    // PART B: Built-in DISTANCE -> RPM table. ONLY USED IF THERE IS NO TABLE SAVED ON THE ROBOT
+    // CONTROLLER. THE RPM NUMBERS ARE PLACEHOLDERS: find the real ones with "Limelight Tag Lock +
+    // RPM Step Up", which shows the same floor distance.
     // =========================
     // Floor distance to the tag, in inches (closest first). Each distance pairs with the RPM
     // directly below it. Closer than the first row uses the first RPM; farther than the last
     // row uses the last RPM. You can add or remove rows, as long as both lists stay the same
-    // length. (The tuner's finish screen shows its table in this form, if you want to paste it.)
+    // length. OB TeleOp Consolidated has its own copy of this table: change both.
     private static final double[] TABLE_DISTANCE_IN = {   24,   36,   48,   60,   72,   96,  120,  144,  168 };
     private static final double[] TABLE_RPM         = { 2500, 2800, 3100, 3400, 3700, 4300, 4900, 5500, 6000 };
 
@@ -283,7 +285,7 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     private double lastTyDeg = 0.0;          // ty of the tag this loop, for the Driver Station
 
     private ShooterRpmTable table;           // the DISTANCE -> RPM table in use
-    private boolean tableFromTuner = false;  // true: loaded from the Shooter Distance Tuner's file
+    private boolean tableFromFile = false;   // true: loaded from the file saved on the Robot Controller
 
     @Override
     public void runOpMode() {
@@ -306,10 +308,10 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         light = hardwareMap.tryGet(Servo.class, LIGHT_NAME);
         setLight(RgbIndicatorLight.OFF);
 
-        // Use the table saved by the Shooter Distance Tuner if there is one, else the built-in one
+        // Use the table saved on the Robot Controller if there is one, else the built-in one
         ShooterRpmTable saved = ShooterRpmTable.loadOrNull();
-        tableFromTuner = saved != null;
-        table = tableFromTuner ? saved : new ShooterRpmTable(TABLE_DISTANCE_IN, TABLE_RPM);
+        tableFromFile = saved != null;
+        table = tableFromFile ? saved : new ShooterRpmTable(TABLE_DISTANCE_IN, TABLE_RPM);
 
         // Send telemetry often so the Driver Station keeps up with the camera
         telemetry.setMsTransmissionInterval(11);
@@ -414,7 +416,7 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     /**
      * Reads the floor distance to the tag being tracked, in inches, into rawDistanceIn (0 if
      * there is no good reading this loop), and updates the smoothed distance the RPM is based
-     * on. Uses ShooterRpmTable's measurement, the same one the Shooter Distance Tuner saves.
+     * on. Uses ShooterRpmTable's measurement, the same one Limelight Tag Lock + RPM Step Up shows.
      */
     private void measureDistance() {
         rawDistanceIn = 0.0;
@@ -443,9 +445,9 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
     private String tableText() {
         String range = String.format("%.0f-%.0f in", table.distanceAt(0), table.distanceAt(table.size() - 1));
-        return tableFromTuner
-                ? String.format("from Shooter Distance Tuner (%d points, %s)", table.size(), range)
-                : "built-in PLACEHOLDER table, " + range + " (run Shooter Distance Tuner to make a real one)";
+        return tableFromFile
+                ? String.format("saved on the Robot Controller (%d points, %s)", table.size(), range)
+                : "built-in PLACEHOLDER table, " + range + " (find the real RPMs with Limelight Tag Lock + RPM Step Up)";
     }
 
     /**
