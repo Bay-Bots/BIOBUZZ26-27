@@ -181,9 +181,11 @@ the screen says how far the robot's speed was from the plan, and what to press:
 - To stay under control, the robot holds its heading and stays on its line while it drives (only its
   forward speed is left uncorrected, since that's what this step measures), and between trips it
   drives back to the exact start point.
-- If it still gets more than 8 in off its line or turns more than 20 degrees, it stops. Put it back at
-  the start, facing the same way, and press **B**.
-- Press **Y** any time to pause and drive by hand; put it at the start and press **B** to go again.
+- If it still gets more than 8 in off its line, turns more than 20 degrees, or rolls more than 10 in
+  past either end, it stops and the screen says which. Press **B**: it lines itself back up at the
+  nearer end and keeps going (no need to move it by hand). Rolling past the end means it's faster
+  than planned: press D-pad **LEFT** (less `kV`) a few times first.
+- Press **Y** any time to pause and drive by hand; press **B** and it lines itself up and keeps going.
 
 Write the final `kV` and `kA` into `MecanumDrive`.
 
@@ -198,8 +200,9 @@ itself. (`MAX_SPEED` and `DISTANCE` at the top of `ManualFeedbackTuner.java` cha
 - Raise each one until the robot corrects quickly without shaking. After each trip the screen shows how
   far it ended from the start and how much it drifted.
 - Push and twist the robot while it runs to check that it recovers.
-- If it gets more than 8 in off its line, it stops (lower the gain you raised last if it was shaking).
-  Put it back at the start and press **B**.
+- If it gets more than 8 in off its line or past either end, it stops and the screen says why. Lower
+  the gain you raised last if it was shaking (the D-pad still works), then press **B**: it drives
+  itself back to the start and keeps going.
 - Leave the three `...VelGain` values at 0.
 
 Write the final gains into `MecanumDrive`.
