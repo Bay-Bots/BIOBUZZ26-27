@@ -179,13 +179,16 @@ the screen says how far the robot's speed was from the plan, and what to press:
 - **Top speed** off: D-pad **RIGHT** / **LEFT** raises or lowers `kV`.
 - Keep going until both lines say OK.
 - To stay under control, the robot holds its heading and stays on its line while it drives (only its
-  forward speed is left uncorrected, since that's what this step measures), and between trips it
-  drives back to the exact start point.
-- If it still gets more than 8 in off its line, turns more than 20 degrees, or rolls more than 10 in
-  past either end, it stops and the screen says which. Press **B**: it lines itself back up at the
-  nearer end and keeps going (no need to move it by hand). Rolling past the end means it's faster
+  forward speed is left uncorrected, since that's what this step measures). Between trips it only
+  straightens up. Each trip is planned from wherever the robot is to the correct end, so a "back"
+  trip always drives back.
+- After each trip the screen also shows "planned X in, Pinpoint measured Y in". If the robot clearly
+  went a different distance than the Pinpoint says (check with a tape measure), redo step 3.
+- It stops and says why if it gets more than 8 in off its line, turns more than 20 degrees, rolls more
+  than 10 in past either end, or if the Pinpoint stops reporting or doesn't see the robot move the
+  right way. Press **B** to straighten up and keep going. Rolling past the end means it's faster
   than planned: press D-pad **LEFT** (less `kV`) a few times first.
-- Press **Y** any time to pause and drive by hand; press **B** and it lines itself up and keeps going.
+- Press **Y** any time to pause and drive by hand; press **B** to keep going.
 
 Write the final `kV` and `kA` into `MecanumDrive`.
 
