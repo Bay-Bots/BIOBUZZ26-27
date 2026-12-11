@@ -348,6 +348,7 @@ game manual for which way +x and +y point this season. Set `START_POSE` to where
 | Robot shakes or wobbles at the end of a path | A gain is too high (Step 8) |
 | Paths consistently too short or too long | `inPerTick` (Step 3) or `kV` (Steps 4 and 7) |
 | Turns too far or not far enough | `trackWidthTicks` (Step 6) |
+| Step 9 ends far off, heading short of 180 | Check the three gains aren't 0 (Step 8). Then scale `trackWidthTicks` by 180 ÷ the heading it ends at (139 → ×1.3) |
 
 Still stuck? Take a photo of the Driver Hub screen and ask in the FTC Discord's Road Runner channel,
 with a link to this code.
