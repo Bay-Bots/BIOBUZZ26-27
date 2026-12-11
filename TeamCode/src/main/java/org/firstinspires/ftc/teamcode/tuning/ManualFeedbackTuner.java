@@ -1,8 +1,12 @@
 package org.firstinspires.ftc.teamcode.tuning;
 
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import com.acmerobotics.roadrunner.AccelConstraint;
 import com.acmerobotics.roadrunner.Action;
 import com.acmerobotics.roadrunner.Pose2d;
+import com.acmerobotics.roadrunner.ProfileAccelConstraint;
+import com.acmerobotics.roadrunner.TranslationalVelConstraint;
+import com.acmerobotics.roadrunner.VelConstraint;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
 import org.firstinspires.ftc.teamcode.MecanumDrive;
@@ -18,7 +22,14 @@ import java.util.Locale;
  * Changes last until the robot restarts: write the final gains into MecanumDrive.java.
  */
 public final class ManualFeedbackTuner extends LinearOpMode {
-    public static double DISTANCE = 64;
+    /** Length of each trip, inches. With the limits below it needs about 6 ft of clear floor. */
+    public static double DISTANCE = 48;
+    /**
+     * Top speed for this test (in/s) and how fast it speeds up and slows down (in/s per second),
+     * the same as step 7. Lower than the robot's path limits (maxWheelVel 50) so it fits in less space.
+     */
+    public static double MAX_SPEED = 30;
+    public static double MAX_ACCEL = 30;
     public static double GAIN_STEP = 0.5;
 
     private static final String[] GAIN_NAMES = {"axialGain", "lateralGain", "headingGain"};
@@ -35,7 +46,8 @@ public final class ManualFeedbackTuner extends LinearOpMode {
 
         telemetry.addLine("Step 8: Feedback Tuner (axialGain, lateralGain, headingGain)");
         telemetry.addLine(String.format(Locale.US,
-                "The robot drives forward and back %.0f in, over and over. Clear 8 ft in front.", DISTANCE));
+                "The robot drives forward and back %.0f in (up to %.0f in/s), over and over. Clear 6 ft in front.",
+                DISTANCE, Math.min(MAX_SPEED, params.maxWheelVel)));
         telemetry.addLine("D-pad UP/DOWN = pick a gain, RIGHT/LEFT = change it.");
         telemetry.update();
 
@@ -45,10 +57,14 @@ public final class ManualFeedbackTuner extends LinearOpMode {
         String lastTrip = "Last trip: (first trip running)";
         boolean lastUp = false, lastDown = false, lastLeft = false, lastRight = false;
 
+        VelConstraint speedLimit = new TranslationalVelConstraint(Math.min(MAX_SPEED, params.maxWheelVel));
+        AccelConstraint accelLimit = new ProfileAccelConstraint(
+                Math.max(-MAX_ACCEL, params.minProfileAccel), Math.min(MAX_ACCEL, params.maxProfileAccel));
+
         while (opModeIsActive()) {
             Action trip = drive.actionBuilder(new Pose2d(0, 0, 0))
-                    .lineToX(DISTANCE)
-                    .lineToX(0)
+                    .lineToX(DISTANCE, speedLimit, accelLimit)
+                    .lineToX(0, speedLimit, accelLimit)
                     .build();
             double maxSideways = 0, maxTurn = 0;
 
