@@ -21,7 +21,8 @@ import java.util.Locale;
  * shows how far off the robot was after each trip. (No FTC Dashboard needed.)
  *
  * If all three gains are still 0, it starts them at STARTING_GAIN so the robot is under control
- * from the first trip. If the robot gets too far off its line, it stops and waits for B.
+ * from the first trip. If the robot gets too far off, it stops, shows why, and waits for B; then
+ * it drives itself back to the start and keeps going.
  *
  * Gamepad 1: D-pad UP/DOWN = pick a gain, D-pad RIGHT/LEFT = raise/lower it.
  * Changes last until the robot restarts: write the final gains into MecanumDrive.java.
@@ -38,11 +39,14 @@ public final class ManualFeedbackTuner extends LinearOpMode {
     public static double GAIN_STEP = 0.5;
     /** Used for all three gains when they're all still 0 in MecanumDrive. */
     public static double STARTING_GAIN = 2.0;
-    /** A trip stops if the robot gets this far off its line (in) or turns this much (degrees). */
+    /** A trip stops if the robot gets this far off its line or past either end (in), or turns this much (degrees). */
     public static double MAX_OFF_LINE = 8;
     public static double MAX_TURN_DEG = 20;
 
     private static final String[] GAIN_NAMES = {"axialGain", "lateralGain", "headingGain"};
+
+    private int selected = 0;
+    private boolean lastUp, lastDown, lastLeft, lastRight;
 
     @Override
     public void runOpMode() throws InterruptedException {
@@ -70,8 +74,6 @@ public final class ManualFeedbackTuner extends LinearOpMode {
             params.headingGain = STARTING_GAIN;
             lastTrip = String.format(Locale.US, "Gains were 0, so they start at %.1f. (first trip running)", STARTING_GAIN);
         }
-        int selected = 0;
-        boolean lastUp = false, lastDown = false, lastLeft = false, lastRight = false;
 
         VelConstraint speedLimit = new TranslationalVelConstraint(Math.min(MAX_SPEED, params.maxWheelVel));
         AccelConstraint accelLimit = new ProfileAccelConstraint(
@@ -83,51 +85,38 @@ public final class ManualFeedbackTuner extends LinearOpMode {
                     .lineToX(0, speedLimit, accelLimit)
                     .build();
             double maxSideways = 0, maxTurn = 0;
-            boolean stopped = false;
+            String stopReason = null;
 
             boolean running = true;
             while (opModeIsActive() && running) {
                 running = trip.run(new TelemetryPacket());
 
                 Pose2d pose = drive.localizer.getPose();
-                boolean offLine = Math.abs(pose.position.y) > MAX_OFF_LINE
-                        || Math.abs(Math.toDegrees(pose.heading.toDouble())) > MAX_TURN_DEG
-                        || pose.position.x < -MAX_OFF_LINE || pose.position.x > DISTANCE + MAX_OFF_LINE;
-                if (offLine) {
-                    waitForRestart(drive);
-                    lastTrip = "Last trip: STOPPED, the robot got too far off its line. "
-                            + "If it shook, lower the gain you raised last.";
-                    stopped = true;
-                    running = false;
-                    continue;
+                stopReason = offLineReason(pose);
+                if (stopReason != null) {
+                    break;
                 }
                 maxSideways = Math.max(maxSideways, Math.abs(pose.position.y));
                 maxTurn = Math.max(maxTurn, Math.abs(Math.toDegrees(pose.heading.toDouble())));
 
-                // Gamepad adjustments (once per press). The gains are used right away.
-                if (gamepad1.dpad_up && !lastUp) selected = (selected + 2) % 3;
-                if (gamepad1.dpad_down && !lastDown) selected = (selected + 1) % 3;
-                if (gamepad1.dpad_right && !lastRight) changeGain(params, selected, GAIN_STEP);
-                if (gamepad1.dpad_left && !lastLeft) changeGain(params, selected, -GAIN_STEP);
-                lastUp = gamepad1.dpad_up;
-                lastDown = gamepad1.dpad_down;
-                lastRight = gamepad1.dpad_right;
-                lastLeft = gamepad1.dpad_left;
-
-                double[] gains = {params.axialGain, params.lateralGain, params.headingGain};
-                for (int i = 0; i < 3; i++) {
-                    telemetry.addLine(String.format(Locale.US, "%s %s = %.1f",
-                            i == selected ? ">" : "  ", GAIN_NAMES[i], gains[i]));
-                }
+                handleGainButtons(params);
+                showGains(params);
                 telemetry.addLine(lastTrip);
                 telemetry.addLine("Raise a gain until the robot corrects quickly. Lower it if the robot shakes.");
                 telemetry.addLine("Push and twist the robot to test. Then write the gains in MecanumDrive.java.");
                 telemetry.update();
             }
+            if (!opModeIsActive()) {
+                break;
+            }
 
-            if (!opModeIsActive() || stopped) {
+            if (stopReason != null) {
+                lastTrip = "Last trip: STOPPED, the robot " + stopReason + ".";
+                waitForB(drive, params, stopReason);
+                driveBackToStart(drive, speedLimit, accelLimit);
                 continue;
             }
+
             Pose2d end = drive.localizer.getPose();
             lastTrip = String.format(Locale.US,
                     "Last trip: ended %.1f in and %.1f deg off the start. Drifted up to %.1f in sideways, turned up to %.1f deg.",
@@ -136,16 +125,76 @@ public final class ManualFeedbackTuner extends LinearOpMode {
         }
     }
 
-    /** Stops the robot and waits for B; then wherever the robot is becomes the start, facing forward. */
-    private void waitForRestart(MecanumDrive drive) {
+    /** Why the robot is too far off to keep going, or null if it's fine. */
+    private static String offLineReason(Pose2d pose) {
+        double x = pose.position.x, y = pose.position.y;
+        double turn = Math.abs(Math.toDegrees(pose.heading.toDouble()));
+        if (Math.abs(y) > MAX_OFF_LINE) {
+            return String.format(Locale.US, "drifted %.1f in sideways (limit %.0f)", Math.abs(y), MAX_OFF_LINE);
+        }
+        if (turn > MAX_TURN_DEG) {
+            return String.format(Locale.US, "turned %.0f deg (limit %.0f)", turn, MAX_TURN_DEG);
+        }
+        if (x > DISTANCE + MAX_OFF_LINE) {
+            return String.format(Locale.US, "rolled %.1f in past the far end (limit %.0f)", x - DISTANCE, MAX_OFF_LINE);
+        }
+        if (x < -MAX_OFF_LINE) {
+            return String.format(Locale.US, "rolled %.1f in past the start (limit %.0f)", -x, MAX_OFF_LINE);
+        }
+        return null;
+    }
+
+    /** Stops the robot and waits for B. The gains can still be changed while it waits. */
+    private void waitForB(MecanumDrive drive, MecanumDrive.Params params, String stopReason) {
         drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0, 0), 0));
         while (opModeIsActive() && !gamepad1.b) {
-            telemetry.addLine("STOPPED: the robot got too far off its line.");
-            telemetry.addLine("Put it back at the start (facing the same way) and press B.");
+            handleGainButtons(params);
+            telemetry.addLine("STOPPED: the robot " + stopReason + ".");
+            telemetry.addLine("If it was shaking, lower the gain you raised last.");
+            telemetry.addLine("Press B: it drives itself back to the start and keeps going.");
+            showGains(params);
             telemetry.update();
             idle();
         }
-        drive.localizer.setPose(new Pose2d(0, 0, 0));
+    }
+
+    /** Drives back to the start point (0, 0), facing forward, using the current gains. */
+    private void driveBackToStart(MecanumDrive drive, VelConstraint speedLimit, AccelConstraint accelLimit) {
+        Pose2d here = drive.localizer.getPose();
+        boolean atStart = Math.hypot(here.position.x, here.position.y) < 1;
+        boolean facingForward = Math.abs(Math.toDegrees(here.heading.toDouble())) < 2;
+        if (atStart && facingForward) {
+            return;
+        }
+        Action back = atStart
+                ? drive.actionBuilder(here).turnTo(0).build()
+                : drive.actionBuilder(here)
+                        .strafeToLinearHeading(new Vector2d(0, 0), 0, speedLimit, accelLimit)
+                        .build();
+        while (opModeIsActive() && back.run(new TelemetryPacket())) {
+            telemetry.addLine("Driving back to the start...");
+            telemetry.update();
+        }
+    }
+
+    /** D-pad UP/DOWN picks a gain, RIGHT/LEFT changes it (once per press). Used right away. */
+    private void handleGainButtons(MecanumDrive.Params params) {
+        if (gamepad1.dpad_up && !lastUp) selected = (selected + 2) % 3;
+        if (gamepad1.dpad_down && !lastDown) selected = (selected + 1) % 3;
+        if (gamepad1.dpad_right && !lastRight) changeGain(params, selected, GAIN_STEP);
+        if (gamepad1.dpad_left && !lastLeft) changeGain(params, selected, -GAIN_STEP);
+        lastUp = gamepad1.dpad_up;
+        lastDown = gamepad1.dpad_down;
+        lastRight = gamepad1.dpad_right;
+        lastLeft = gamepad1.dpad_left;
+    }
+
+    private void showGains(MecanumDrive.Params params) {
+        double[] gains = {params.axialGain, params.lateralGain, params.headingGain};
+        for (int i = 0; i < 3; i++) {
+            telemetry.addLine(String.format(Locale.US, "%s %s = %.1f",
+                    i == selected ? ">" : "  ", GAIN_NAMES[i], gains[i]));
+        }
     }
 
     private static void changeGain(MecanumDrive.Params params, int which, double change) {

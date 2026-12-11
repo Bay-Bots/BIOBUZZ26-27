@@ -18,16 +18,17 @@ import java.util.Locale;
  * Tuning step 7 (Feedforward Tuner): adds kA and fine-tunes kV, using the gamepad and the Driver
  * Hub screen instead of FTC Dashboard graphs.
  *
- * The robot drives forward and back DISTANCE inches. Its forward speed uses feedforward only (no
- * correction), because that's what this step measures. To keep it under control:
- *   - it holds its heading and stays on its line (no sideways drift) while it drives,
- *   - between trips it drives back to the exact start point of the next trip,
- *   - if it still gets too far off its line, it stops and waits for you.
+ * The robot drives forward DISTANCE inches, then back, over and over. Its forward speed uses
+ * feedforward only (no correction), because that's what this step measures. To keep it under
+ * control:
+ *   - while it drives, it holds its heading and stays on its line (no sideways drift),
+ *   - between trips it drives itself to the exact start point of the next trip,
+ *   - if it still gets too far off, it stops, shows why, and waits for B.
  * After each trip the screen says how far the robot's speed was from the planned speed while
  * speeding up (fixed with kA) and at top speed (fixed with kV).
  *
  * Gamepad 1: D-pad UP/DOWN = kA up/down, D-pad RIGHT/LEFT = kV up/down,
- *            Y = pause and drive by hand, B = start again from where the robot is.
+ *            Y = pause and drive by hand, B = line up and keep going.
  * Changes last until the robot restarts: write the final kV and kA into MecanumDrive.java.
  */
 public final class FeedforwardTuner extends LinearOpMode {
@@ -43,18 +44,23 @@ public final class FeedforwardTuner extends LinearOpMode {
     /** A speed error smaller than this (in/s) counts as OK. */
     public static double OK_ERROR = 1.0;
 
-    /** Steering hold: motor power per inch of sideways drift, and per radian of turn. */
-    public static double SIDEWAYS_HOLD = 0.04;
+    /** Steering hold while driving: motor power per inch of sideways drift, and per radian of turn. */
+    public static double SIDEWAYS_HOLD = 0.06;
     public static double HEADING_HOLD = 1.2;
-    /** Most power the steering hold and the return-to-start may use. */
+    /** Most power the steering hold and the lining up may use. */
     public static double MAX_CORRECTION_POWER = 0.3;
-    /** A trip stops if the robot gets this far off its line (in) or turns this much (degrees). */
+    /**
+     * A trip stops if the robot gets this far off its line (in), turns this much (degrees), or rolls
+     * this far past either end of the trip (in).
+     */
     public static double MAX_OFF_LINE = 8;
     public static double MAX_TURN_DEG = 20;
-    /** How close to the start point (in) the robot must get before the next trip. */
+    public static double MAX_OVERSHOOT = 10;
+    /** How close to the start point the robot must get before a trip (in, degrees). */
     public static double START_TOLERANCE = 1.0;
+    public static double START_TOLERANCE_DEG = 3;
 
-    private enum State { TRIP, SETTLE, RETURN, STOPPED, MANUAL }
+    private enum State { TRIP, SETTLE, LINE_UP, STOPPED, MANUAL }
 
     @Override
     public void runOpMode() {
@@ -72,12 +78,14 @@ public final class FeedforwardTuner extends LinearOpMode {
         for (double t = 0; t <= profile.duration; t += 0.01) {
             peakSpeed = Math.max(peakSpeed, profile.get(t).get(1));
         }
+        // Strafing needs more power than driving forward for the same speed (step 5).
+        double strafeBoost = params.inPerTick / params.lateralInPerTick;
 
         telemetry.addLine("Step 7: Feedforward Tuner (kA, and fine-tunes kV)");
         telemetry.addLine(String.format(Locale.US,
-                "The robot drives forward and back %.0f in (up to %.0f in/s), over and over. Clear 6 ft in front.",
+                "The robot drives forward %.0f in and back (up to %.0f in/s), over and over. Clear 6 ft in front.",
                 DISTANCE, topSpeed));
-        telemetry.addLine("D-pad UP/DOWN = kA, RIGHT/LEFT = kV. Y = pause, B = start again.");
+        telemetry.addLine("D-pad UP/DOWN = kA, RIGHT/LEFT = kV. Y = pause, B = line up and keep going.");
         telemetry.update();
 
         waitForStart();
@@ -90,7 +98,7 @@ public final class FeedforwardTuner extends LinearOpMode {
         int accelCount = 0, topCount = 0;
         String accelLine = "Speeding up: (first trip running)";
         String topLine = "Top speed: (first trip running)";
-        String notice = "";
+        String stopReason = "";
         boolean lastUp = false, lastDown = false, lastLeft = false, lastRight = false;
 
         while (opModeIsActive()) {
@@ -106,34 +114,39 @@ public final class FeedforwardTuner extends LinearOpMode {
 
             PoseVelocity2d velocity = drive.updatePoseEstimate();
             Pose2d pose = drive.localizer.getPose();
+            double x = pose.position.x, y = pose.position.y;
             double heading = pose.heading.toDouble();
             double voltage = drive.voltageSensor.getVoltage();
 
-            // Steering hold: stay on the line y = 0, facing heading 0.
-            double sidewaysPower = clip(SIDEWAYS_HOLD * Math.cos(heading) * -pose.position.y);
-            double turnPower = clip(HEADING_HOLD * -heading);
-            boolean offLine = Math.abs(pose.position.y) > MAX_OFF_LINE
-                    || Math.abs(Math.toDegrees(heading)) > MAX_TURN_DEG
-                    || pose.position.x < -MAX_OFF_LINE || pose.position.x > DISTANCE + MAX_OFF_LINE;
-
-            if (gamepad1.y && state != State.MANUAL) {
+            if (gamepad1.y) {
                 state = State.MANUAL;
             }
-            if (offLine && (state == State.TRIP || state == State.SETTLE || state == State.RETURN)) {
-                state = State.STOPPED;
-                notice = "STOPPED: the robot got too far off its line. Put it back at the start "
-                        + "(facing the same way) and press B.";
+            if ((state == State.STOPPED || state == State.MANUAL) && gamepad1.b) {
+                // Line up at the start of whichever trip is nearer, then keep going.
+                forward = x < DISTANCE / 2;
+                state = State.LINE_UP;
+                stateStart = now();
             }
 
             double forwardPower = 0;
+            // Steering hold: stay on the line y = 0, facing heading 0 (robot-relative powers).
+            double sidewaysPower = clip(SIDEWAYS_HOLD * Math.cos(heading) * -y);
+            double turnPower = clip(HEADING_HOLD * -heading);
+
             switch (state) {
                 case TRIP: {
+                    stopReason = offLineReason(x, y, heading);
+                    if (stopReason != null) {
+                        state = State.STOPPED;
+                        sidewaysPower = 0;
+                        turnPower = 0;
+                        break;
+                    }
+
                     double t = now() - stateStart;
                     if (t > profile.duration) {
                         accelLine = describe("Speeding up", accelSum, accelCount, "UP (more kA)", "DOWN (less kA)");
                         topLine = describe("Top speed", topSum, topCount, "RIGHT (more kV)", "LEFT (less kV)");
-                        accelSum = topSum = 0;
-                        accelCount = topCount = 0;
                         forward = !forward;
                         state = State.SETTLE;
                         stateStart = now();
@@ -161,78 +174,88 @@ public final class FeedforwardTuner extends LinearOpMode {
                 case SETTLE:
                     // Let the robot come to a stop before lining up for the next trip.
                     if (now() - stateStart > 0.4) {
-                        state = State.RETURN;
+                        state = State.LINE_UP;
                         stateStart = now();
                     }
                     break;
-                case RETURN: {
-                    // Drive gently to the exact start point of the next trip.
-                    double target = forward ? 0 : DISTANCE;
-                    double error = Math.cos(heading) * (target - pose.position.x);
-                    boolean there = Math.abs(error) < START_TOLERANCE && Math.abs(velocity.linearVel.x) < 2;
-                    if (there || now() - stateStart > 4) {
+                case LINE_UP: {
+                    // Drive gently to the exact start point of the next trip: on the line, facing forward.
+                    double toX = (forward ? 0 : DISTANCE) - x, toY = -y;
+                    double ahead = Math.cos(heading) * toX + Math.sin(heading) * toY;  // robot-relative
+                    double left = -Math.sin(heading) * toX + Math.cos(heading) * toY;
+                    boolean there = Math.abs(toX) < START_TOLERANCE && Math.abs(toY) < 1.5 * START_TOLERANCE
+                            && Math.abs(Math.toDegrees(heading)) < START_TOLERANCE_DEG
+                            && Math.abs(velocity.linearVel.x) < 2 && Math.abs(velocity.linearVel.y) < 2;
+                    if (there || now() - stateStart > 6) {
+                        accelSum = topSum = 0;
+                        accelCount = topCount = 0;
                         state = State.TRIP;
                         stateStart = now();
                     } else {
-                        // Just enough to get moving, fading out over the last 2 in so it doesn't jitter.
-                        double push = params.kS / voltage * Math.min(1, Math.abs(error) / 2);
-                        forwardPower = clip(Math.signum(error) * push + 0.03 * error);
+                        double push = params.kS / voltage; // about enough power to get moving
+                        forwardPower = clip(Math.signum(ahead) * push * Math.min(1, Math.abs(ahead) / 2) + 0.03 * ahead);
+                        sidewaysPower = clip(Math.signum(left) * push * strafeBoost * Math.min(1, Math.abs(left) / 2)
+                                + SIDEWAYS_HOLD * left);
                     }
                     break;
                 }
                 case STOPPED:
                     sidewaysPower = 0;
                     turnPower = 0;
-                    if (gamepad1.b) {
-                        startOver(drive);
-                        forward = true;
-                        accelSum = topSum = 0;
-                        accelCount = topCount = 0;
-                        notice = "";
-                        state = State.TRIP;
-                        stateStart = now();
-                    }
                     break;
                 case MANUAL:
                     forwardPower = -gamepad1.left_stick_y;
                     sidewaysPower = -gamepad1.left_stick_x;
                     turnPower = -gamepad1.right_stick_x;
-                    if (gamepad1.b) {
-                        startOver(drive);
-                        forward = true;
-                        accelSum = topSum = 0;
-                        accelCount = topCount = 0;
-                        notice = "";
-                        state = State.TRIP;
-                        stateStart = now();
-                    }
                     break;
             }
 
             drive.setDrivePowers(new PoseVelocity2d(new Vector2d(forwardPower, sidewaysPower), turnPower));
 
-            if (state == State.MANUAL) {
-                telemetry.addLine("PAUSED: drive to the start, face forward, then press B.");
-            } else if (state == State.STOPPED) {
-                telemetry.addLine(notice);
-            } else if (state == State.RETURN || state == State.SETTLE) {
-                telemetry.addLine("Lining up for the next trip...");
-            } else {
-                telemetry.addLine(forward ? "Trip: forward. Y = pause." : "Trip: back. Y = pause.");
+            switch (state) {
+                case STOPPED:
+                    telemetry.addLine("STOPPED: the robot " + stopReason + ".");
+                    telemetry.addLine("Press B: it lines itself back up and keeps going.");
+                    break;
+                case MANUAL:
+                    telemetry.addLine("PAUSED: drive it by hand. Press B: it lines itself up and keeps going.");
+                    break;
+                case SETTLE:
+                case LINE_UP:
+                    telemetry.addLine("Lining up for the next trip (" + (forward ? "forward" : "back") + ")...");
+                    break;
+                default:
+                    telemetry.addLine("Trip: " + (forward ? "forward" : "back") + ". Y = pause.");
             }
             telemetry.addLine(String.format(Locale.US, "kA = %.7f   (D-pad UP/DOWN)", params.kA));
             telemetry.addLine(String.format(Locale.US, "kV = %.7f   (D-pad RIGHT/LEFT)", params.kV));
             telemetry.addLine("Last trip:");
             telemetry.addLine("  " + accelLine);
             telemetry.addLine("  " + topLine);
-            telemetry.addLine("When both say OK, write kV and kA in MecanumDrive.java.");
+            telemetry.addLine(String.format(Locale.US, "Robot at x %.1f in, y %.1f in, heading %.0f deg (start = 0, 0, 0)",
+                    x, y, Math.toDegrees(heading)));
+            telemetry.addLine("When both trip lines say OK, write kV and kA in MecanumDrive.java.");
             telemetry.update();
         }
     }
 
-    /** Makes wherever the robot is now the start point, facing forward. */
-    private static void startOver(MecanumDrive drive) {
-        drive.localizer.setPose(new Pose2d(0, 0, 0));
+    /** Why the robot is too far off to keep going, or null if it's fine. */
+    private static String offLineReason(double x, double y, double heading) {
+        if (Math.abs(y) > MAX_OFF_LINE) {
+            return String.format(Locale.US, "drifted %.1f in sideways (limit %.0f)", Math.abs(y), MAX_OFF_LINE);
+        }
+        if (Math.abs(Math.toDegrees(heading)) > MAX_TURN_DEG) {
+            return String.format(Locale.US, "turned %.0f deg (limit %.0f)", Math.abs(Math.toDegrees(heading)), MAX_TURN_DEG);
+        }
+        if (x > DISTANCE + MAX_OVERSHOOT) {
+            return String.format(Locale.US, "rolled %.1f in past the far end (limit %.0f): it's faster than planned, "
+                    + "so press D-pad LEFT (less kV) a few times", x - DISTANCE, MAX_OVERSHOOT);
+        }
+        if (x < -MAX_OVERSHOOT) {
+            return String.format(Locale.US, "rolled %.1f in past the start (limit %.0f): it's faster than planned, "
+                    + "so press D-pad LEFT (less kV) a few times", -x, MAX_OVERSHOOT);
+        }
+        return null;
     }
 
     private static double clip(double power) {
