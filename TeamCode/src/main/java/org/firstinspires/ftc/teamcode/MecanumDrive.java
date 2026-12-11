@@ -61,16 +61,20 @@ public final class MecanumDrive {
         // lateralInPerTick: step 5 (Lateral Ramp). Measured December 2026: strafing reaches 75% of
         // forward speed.
         public double lateralInPerTick = 0.0014890;
-        // trackWidthTicks: step 6 (Angular Ramp).
-        // Measured December 2026 (about 13.8 in).
-        public double trackWidthTicks = 6952.5;
+        // trackWidthTicks: step 6 (Angular Ramp) measured 6952.5 (13.8 in) spinning in place.
+        // Raised to 9000 (17.8 in) after step 9: with no correction the robot turned only 139 of 180
+        // degrees while driving the curve (180 / 139 = 1.3x). If step 9 still turns too little or too
+        // much, scale this by (180 / the heading it ends at).
+        public double trackWidthTicks = 9000;
 
         // feedforward parameters (in tick units)
         // kS, kV: step 4 (Forward Ramp). kA: step 7 (Feedforward Tuner).
         // kS and kV measured with step 4 in December 2026.
         public double kS = 0.9206;
         public double kV = 0.0003882;
-        public double kA = 0;
+        // kA: a cautious starting value, about half of what our drive's motors and weight work out to.
+        // Step 7 (Feedforward Tuner) can refine it.
+        public double kA = 0.000025;
 
         // path profile parameters (in inches)
         // Speed/acceleration limits for every path. Lower them if the robot slips or tips;
@@ -84,9 +88,11 @@ public final class MecanumDrive {
         public double maxAngAccel = Math.PI;
 
         // path controller gains: step 8 (Feedback Tuner). Try 1-10 for each "Gain".
-        public double axialGain = 0.0;
-        public double lateralGain = 0.0;
-        public double headingGain = 0.0; // shared with turn
+        // Set to 4 by hand after step 9 ended far off with all gains at 0 (no correction at all).
+        // Step 8 can fine-tune them: raise if paths end off, lower if the robot shakes.
+        public double axialGain = 4.0;
+        public double lateralGain = 4.0;
+        public double headingGain = 4.0; // shared with turn
 
         public double axialVelGain = 0.0;
         public double lateralVelGain = 0.0;

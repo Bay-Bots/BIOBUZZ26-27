@@ -49,10 +49,10 @@ public class MeepMeepTesting {
                 // Copy these from MecanumDrive.PARAMS so the preview moves like the real robot:
                 //   maxVel = maxWheelVel, maxAccel = maxProfileAccel, maxAngVel, maxAngAccel,
                 //   trackWidth = trackWidthTicks * inPerTick (inches).
-                // Track width 13.76 in = trackWidthTicks 6952.5 * inPerTick (measured December 2026).
+                // Track width 17.8 in = trackWidthTicks 9000 * inPerTick (December 2026).
                 // MeepMeep also slows down at maxAccel; the robot slows down at minProfileAccel (-30),
                 // so real runs take a little longer than the preview.
-                .setConstraints(50, 50, Math.PI, Math.PI, 13.76)
+                .setConstraints(50, 50, Math.PI, Math.PI, 17.8)
                 // Robot size in inches (width, length). Measure yours.
                 .setDimensions(18, 18)
                 .build();
