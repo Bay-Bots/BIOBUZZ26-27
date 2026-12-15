@@ -2,6 +2,7 @@ package com.example.meepmeeptesting;
 
 import com.acmerobotics.roadrunner.Action;
 import com.acmerobotics.roadrunner.Pose2d;
+import com.acmerobotics.roadrunner.SequentialAction;
 import com.acmerobotics.roadrunner.SleepAction;
 import com.acmerobotics.roadrunner.TranslationalVelConstraint;
 import com.acmerobotics.roadrunner.Vector2d;
@@ -28,7 +29,7 @@ import javax.imageio.ImageIO;
  *          push or drive the robot there.
  *   2. Change the path below, run it again, repeat until it looks right.
  *   3. Copy everything between "PATH START" and "PATH END" into the same spot in
- *      TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerSplineAuto.java
+ *      TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/redAllianceAndWeAreBetterTeamSoYeah.java
  *      The code is identical on purpose, so it can be pasted back and forth.
  *   4. Set the run menu back to "TeamCode" before you deploy to the robot.
  *
@@ -36,13 +37,15 @@ import javax.imageio.ImageIO;
  *   +x = the direction the robot faces at the start, +y = the robot's LEFT.
  *   Heading 0 = facing +x. Positive angles turn counter-clockwise (left): Math.toRadians(90) faces +y.
  *   In the window, (0, 0) is the center of the BIOBUZZ field, +x points right and +y points up, and the
- *   axis numbers are inches. Each field tile is 24". The path below is RR Spline Auto's, in these field
- *   coordinates, so START_POSE is where the robot really starts. RR Example Auto's path is start-relative
- *   instead: to preview it, paste its path here and set START_POSE to (0, 0, 0).
+ *   axis numbers are inches. Each field tile is 24". The paths below are
+ *   redAllianceAndWeAreBetterTeamSoYeah's, in these field coordinates, so START_POSE is where the robot
+ *   really starts. RR Example Auto's path is start-relative instead: to preview it, paste its path here,
+ *   set START_POSE to (0, 0, 0) and run just that path (myBot.runAction(path)).
  */
 public class MeepMeepTesting {
 
-    // Where the robot starts. Keep this the same as START_POSE in RoadRunnerSplineAuto and coordinatePointsGet.
+    // Where the robot starts. Keep this the same as START_POSE in redAllianceAndWeAreBetterTeamSoYeah
+    // and coordinatePointsGet.
     public static final Pose2d START_POSE = new Pose2d(62.3, -11.6, Math.toRadians(0));
 
     public static void main(String[] args) {
@@ -61,34 +64,50 @@ public class MeepMeepTesting {
                 .build();
 
         // Same variable names as the autos, so path code can be pasted back and forth. spin and intake are
-        // for paths that use them, like RR Example Auto's; RR Spline Auto's path only drives.
+        // for paths that use them, like RR Example Auto's. redAllianceAndWeAreBetterTeamSoYeah runs its
+        // motors between its paths instead (see the SleepActions after PATH END).
         DriveShim drive = myBot.getDrive();
         SpinMotor spin = new SpinMotor();
         Intake intake = new Intake();
 
         // ============================== PATH START ==============================
-        Action path = drive.actionBuilder(START_POSE)
-                // 1) Leave the wall moving down and to the left (-120): away from the wall the robot faces,
+        // Start -> second spot, under the center structure.
+        Action toSecondSpot = drive.actionBuilder(START_POSE)
+                // 1) Leave the wall moving down and to the left (-135): away from the wall the robot faces,
                 //    and toward the gap under the center structure.
-                .setTangent(Math.toRadians(-120))
-                // 2) Go under the center structure, through (0, -50), moving toward -x (the last 180). The
+                .setTangent(Math.toRadians(-135))
+                // 2) Go under the center structure, through (0, -43), moving toward -x (the last 180). The
                 //    robot faces -90 there, so it turns clockwise (right) the whole way from 0 to -180; 90
-                //    would turn it the other way. It keeps moving into the next spline.
-                .splineToSplineHeading(new Pose2d(0, -50, Math.toRadians(-90)), Math.toRadians(180))
-                // 3) Come up to (-53.7, -23), facing -180, arriving moving up and to the left (120). It stops
-                //    there.
-                .splineToSplineHeading(new Pose2d(-53.7, -23, Math.toRadians(-180)), Math.toRadians(120))
-                // 4) Start the next spline moving down and to the right (-45). Without this line, the robot
-                //    wouldn't stop at (-53.7, -23): it would keep going up and to the left, almost into the
-                //    wall element there.
+                //    would turn it the other way. It keeps moving into the next spline. A higher y (like
+                //    -40) passes closer to the center structure, a lower one (like -50) farther away.
+                .splineToSplineHeading(new Pose2d(0, -43, Math.toRadians(-90)), Math.toRadians(180))
+                // 3) Come up to the second spot (-53.7, -23), facing -180, arriving moving up and to the
+                //    left (135). It stops there.
+                .splineToSplineHeading(new Pose2d(-53.7, -23, Math.toRadians(-180)), Math.toRadians(135))
+                .build();
+
+        // Second spot -> third spot.
+        Action toThirdSpot = drive.actionBuilder(new Pose2d(-53.7, -23, Math.toRadians(-180)))
+                // 4) Leave moving down and to the right (-45), away from the wall element in front of the
+                //    robot.
                 .setTangent(Math.toRadians(-45))
-                // 5) Spline to (-47.1, -57.6), turning counter-clockwise from -180 to -90 on the way. It gets
-                //    there moving toward -y (the last -90), front first.
+                // 5) Spline to the third spot (-47.1, -57.6), turning counter-clockwise from -180 to -90 on
+                //    the way. It gets there moving toward -y (the last -90), front first.
                 .splineToLinearHeading(new Pose2d(-47.1, -57.6, Math.toRadians(-90)), Math.toRadians(-90))
                 .build();
         // =============================== PATH END ===============================
 
-        myBot.runAction(path);
+        // The auto's steps between and around the two paths, with how long each takes. This shows the
+        // longest run: the start side is DOWN and the second side is UP. If the start side is UP, the
+        // robot stays at the start spot.
+        myBot.runAction(new SequentialAction(
+                new SleepAction(5),   // shootAllBalls()
+                new SleepAction(2),   // getStartSide(): 2 s at most
+                toSecondSpot,
+                new SleepAction(5),   // the intake runs for 5 s
+                new SleepAction(2),   // getSecondSide(): 2 s at most
+                new SleepAction(5),   // shootAllBalls(), only if the second side is UP
+                toThirdSpot));
 
         // Background: the BIOBUZZ field picture in MeepMeepTesting/src/main/resources/biobuzz-field.png.
         // MeepMeep stretches it over the whole field (-72 to +72 in on both axes, (0, 0) = center).
