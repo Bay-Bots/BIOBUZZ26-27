@@ -286,15 +286,20 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
      */
     private boolean seesTag(String name, int firstTag, int lastTag) {
         step = name + ": looking for tags " + firstTag + "-" + lastTag;
+        // The turret searches for this row only. Otherwise, locked on the other row, it would never turn
+        // to look for this one.
+        aim.lookOnlyFor(firstTag, lastTag);
         ElapsedTime timer = new ElapsedTime();
-        while (opModeIsActive() && timer.seconds() < LOOK_TIME_SEC) {
+        boolean seen = false;
+        while (opModeIsActive() && timer.seconds() < LOOK_TIME_SEC && !seen) {
             aimUpdate();
             for (int id : aim.tagIdsInView()) {
-                if (id >= firstTag && id <= lastTag) return true;
+                if (id >= firstTag && id <= lastTag) seen = true;
             }
             showStatus();
         }
-        return false;
+        aim.lookForAnyTag();
+        return seen;
     }
 
     /**
