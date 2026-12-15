@@ -44,8 +44,8 @@ import java.util.Locale;
 public class coordinatePointsGet extends LinearOpMode {
 
     // Where the robot is when you press INIT. Keep this the same as START_POSE in MeepMeepTesting.java
-    // (and your auto). This is RR Spline Auto's start spot in field coordinates: start the robot there,
-    // facing +x, and the screen shows field coordinates (see ROADRUNNER_GUIDE.md).
+    // (and your auto). This is redAllianceAndWeAreBetterTeamSoYeah's start spot in field coordinates:
+    // start the robot there, facing +x, and the screen shows field coordinates (see ROADRUNNER_GUIDE.md).
     // (0, 0, 0) would mean "wherever the robot starts, facing forward", like RoadRunnerExampleAuto.
     public static final Pose2d START_POSE = new Pose2d(62.3, -11.6, Math.toRadians(0));
 
