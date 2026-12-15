@@ -38,7 +38,7 @@ import org.firstinspires.ftc.teamcode.opmodes.TagLockAndAutoRpm;
  * locked on. The spin motor takes its speed from the tag distance, like the TeleOp. Like the TeleOp, the
  * turret goes to its start at INIT (180 degrees of turret from servo position 0) and starts moving at START.
  *
- * Launching works like the TeleOp: start the spin motor (LT), and run the intake (hold RT) to feed the game
+ * Launching works like the TeleOp: start the spin motor (hold LT), and run the intake (hold RT) to feed the game
  * pieces into it, but ONLY while the turret is locked on (green light) and the motor is up to speed.
  * intake.feed() stops the intake whenever either is lost, and gives up if it can't start (see Intake).
  *
@@ -87,7 +87,7 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
                 // 2) Launch: run the intake to feed the spin motor (holding RT), only while the turret is locked
                 //    on and the motor is up to speed. stopAndAdd(X) = "stop driving, do X, wait for it to finish".
                 .stopAndAdd(intake.feed())
-                // 3) Stop the spin motor (LB) so the intake doesn't launch what it picks up. Slide to the
+                // 3) Stop the spin motor (let go of LT) so the intake doesn't launch what it picks up. Slide to the
                 //    pickup spot, turning on the way to 90 degrees: Road Runner's front faces +y. If the
                 //    intake is on the other end, use -90 so the intake goes first.
                 .stopAndAdd(spin.stop())
@@ -178,7 +178,7 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
             return new InstantAction(aim::spinOn);
         }
 
-        /** Stops the motor (like LB). It coasts down. */
+        /** Stops the motor (like letting go of LT). It coasts down. */
         public Action stop() {
             return new InstantAction(aim::spinOff);
         }

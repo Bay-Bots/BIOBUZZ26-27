@@ -22,8 +22,7 @@ import java.util.List;
  *   X (hold)              fast mode
  *   Right trigger (RT)    hold: run the intake
  *   Right bumper (RB)     hold: run the intake backwards (wins if RT is held too)
- *   Left trigger (LT)     press: start the motor spin
- *   Left bumper (LB)      press: stop the motor spin (it coasts down)
+ *   Left trigger (LT)     hold: run the motor spin (let go and it coasts down)
  *   The camera turret needs no buttons: it finds the tags and aims at them by itself.
  *
  * DRIVE - the drive from "OB TeleOp + Shooter (Velocity)", copied here unchanged: RobotStructure's
@@ -41,7 +40,7 @@ import java.util.List;
  *   searching, yellow while turning to aim, green when locked, and is off while the Limelight is not
  *   sending data. At Init the turret goes to its start: 180 degrees of turret from servo position 0,
  *   and it turns up to 180 degrees each way from there.
- *   The motor spin does not start until you press LT, and LB stops it. While it spins, its speed comes
+ *   The motor spin only runs while you hold LT, and coasts down when you let go. While it spins, its speed comes
  *   from the DISTANCE -> RPM table for the distance to the middle of the row. "Ready to shoot" on the
  *   Driver Hub says YES when the turret is locked on and the motor is up to speed: hold RT then.
  *
@@ -78,7 +77,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // A trigger counts as pressed once it is pushed in past this far (0 = let go, 1 = all the way)
     private static final double TRIGGER_PRESSED = 0.5;
 
-    private static final String BUTTONS_TEXT = "RT intake | RB intake backwards | LT start spin | LB stop spin | X fast";
+    private static final String BUTTONS_TEXT = "RT intake | RB intake backwards | LT (hold) spin | X fast";
 
     // =========================
     // DRIVE (copied from RobotStructure, unchanged)
@@ -126,7 +125,6 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =========================
     private double driveSpeedMult = 0.8;              // the drive's speedMult on the last loop
     private double intakePower = 0.0;                 // the power the intake motors were last given
-    private boolean prevSpinStart = false;            // LT on the last loop
 
     @Override
     public void runOpMode() {
@@ -154,7 +152,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         // still booting, Play works anyway and the turret starts once the data comes.
         while (opModeInInit()) {
             aim.readCameraOnly();
-            telemetry.addData("Status", "Ready. Press Play to drive. LT starts the motor spin.");
+            telemetry.addData("Status", "Ready. Press Play to drive. Hold LT to run the motor spin.");
             telemetry.addData("Limelight", aim.limelightStatus());
             telemetry.addData("Limelight sees tags", tagsText(aim.tagIdsInView()));
             telemetry.addData("Table", aim.tableText());
@@ -163,19 +161,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             sleep(50);
         }
 
-        // The motor spin stays off until LT is pressed. Don't count an LT that was already held
-        // when Play was pressed.
-        prevSpinStart = spinStartHeld();
-
         while (opModeIsActive()) {
             // DRIVE
             updateDrive();
 
-            // PART B buttons: LT starts the motor spin, LB stops it (stop wins)
-            boolean start = spinStartHeld();
-            if (spinStopHeld()) aim.spinOff();
-            else if (start && !prevSpinStart) aim.spinOn();
-            prevSpinStart = start;
+            // PART B button: the motor spin runs only while LT is held, and coasts down when it's let go
+            if (spinHeld()) aim.spinOn();
+            else aim.spinOff();
 
             // PART A and PART B: aim the turret, set the light and the motor speed
             aim.update();
@@ -196,8 +188,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =====================================================================================
     private boolean intakeInHeld()  { return gamepad1.right_trigger > TRIGGER_PRESSED; }  // RT
     private boolean intakeOutHeld() { return gamepad1.right_bumper; }                     // RB
-    private boolean spinStartHeld() { return gamepad1.left_trigger > TRIGGER_PRESSED; }   // LT
-    private boolean spinStopHeld()  { return gamepad1.left_bumper; }                      // LB
+    private boolean spinHeld()      { return gamepad1.left_trigger > TRIGGER_PRESSED; }   // LT
 
     // =====================================================================================
     // DRIVE - copied from RobotStructure and OB TeleOp + Shooter, unchanged

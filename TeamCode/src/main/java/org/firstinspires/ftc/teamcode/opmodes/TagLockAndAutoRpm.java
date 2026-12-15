@@ -55,7 +55,7 @@ import java.util.List;
  *   side: servo 0.000 to 0.652. That covers every direction, so it can always reach the tags.
  *
  * PART B - AUTO RPM FROM TAG DISTANCE (goBILDA 6000 RPM motor)
- *   spinOn() (LT in the TeleOp) starts the motor. Its speed comes from the DISTANCE -> RPM table for the
+ *   spinOn() (holding LT in the TeleOp) starts the motor. Its speed comes from the DISTANCE -> RPM table for the
  *   floor distance to the middle of the row: DEFAULT_RPM until a distance has been measured, then the
  *   table's RPM. With the tags out of view, it keeps the speed for the last distance measured.
  *   spinAt(rpm) runs it at a fixed speed instead (RPM Step Up), and spinOff() stops it (it coasts down).
@@ -480,7 +480,7 @@ public class TagLockAndAutoRpm {
         updateMotor();
     }
 
-    /** Starts the spin motor (LT in the TeleOp). Its speed comes from the table from the next update() on. */
+    /** Starts the spin motor (holding LT in the TeleOp). Its speed comes from the table from the next update() on. */
     public void spinOn() {
         if (motorMode == MotorMode.STOPPED || motorMode == MotorMode.MANUAL) motorMode = MotorMode.WAITING_FOR_TAG;
     }
@@ -491,7 +491,7 @@ public class TagLockAndAutoRpm {
         motorMode = MotorMode.MANUAL;
     }
 
-    /** Stops the spin motor (LB in the TeleOp). It coasts down. */
+    /** Stops the spin motor (letting go of LT in the TeleOp). It coasts down. */
     public void spinOff() {
         motorMode = MotorMode.STOPPED;
         motor.setPower(0.0);
