@@ -9,6 +9,8 @@ Our FTC robot code: FTC SDK 10.2, official Road Runner 1.0 for autonomous, and F
   - `MecanumDrive.java`, `PinpointLocalizer.java`, `tuning/`: Road Runner
 - **Path previewer:** `MeepMeepTesting/` runs on your laptop, not the robot. Pick **MeepMeep** in
   Android Studio's run menu and click ▶.
+- **A spot's coordinates for a path:** run **coordinatePointsGet** on the robot (TeleOp list), then push
+  or drive the robot there. The Driver Hub shows the spot in MeepMeep coordinates.
 
 ## Deploying to the robot
 
