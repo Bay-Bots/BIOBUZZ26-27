@@ -76,11 +76,12 @@ public class MeepMeepTesting {
                 // 1) Leave the wall moving down and to the left (-135): away from the wall the robot faces,
                 //    and toward the gap under the center structure.
                 .setTangent(Math.toRadians(-135))
-                // 2) Go under the center structure, through (0, -34), moving toward -x (the last 180). The
+                // 2) Go under the center structure, through (0, -39), moving toward -x (the last 180). The
                 //    robot faces -90 there, so it turns clockwise (right) the whole way from 0 to -180; 90
                 //    would turn it the other way. It keeps moving into the next spline. A higher y (like
-                //    -30) passes closer to the center structure, a lower one (like -43) farther away.
-                .splineToSplineHeading(new Pose2d(0, -34, Math.toRadians(-90)), Math.toRadians(180))
+                //    -38) passes closer to the center structure, a lower one (like -43) farther away. -39 leaves
+                //    about 1" between an 18" robot and the structure's bottom-right corner; -37 or higher hits it.
+                .splineToSplineHeading(new Pose2d(0, -39, Math.toRadians(-90)), Math.toRadians(180))
                 // 3) Come up to the second spot (-53.7, -23), facing -180, arriving moving up and to the
                 //    left (135). It stops there.
                 .splineToSplineHeading(new Pose2d(-53.7, -23, Math.toRadians(-180)), Math.toRadians(135))
