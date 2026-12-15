@@ -98,16 +98,15 @@ public class MeepMeepTesting {
                 .build();
         // =============================== PATH END ===============================
 
-        // The auto's steps between and around the two paths, with how long each takes. This shows the
-        // longest run: the start side is DOWN and the second side is UP. If the start side is UP, the
-        // robot stays at the start spot.
+        // The auto's steps between and around the two paths, with about how long each takes. The robot
+        // always drives both paths: the side checks are only shown on the Driver Hub.
         myBot.runAction(new SequentialAction(
-                new SleepAction(5),   // shootAllBalls()
+                new SleepAction(4.5), // shootAllBalls(): spin up, lock on, feed 3 s (7 s at most)
                 new SleepAction(2),   // getStartSide(): 2 s at most
                 toSecondSpot,
                 new SleepAction(5),   // the intake runs for 5 s
+                new SleepAction(4.5), // shootAllBalls(), if the Limelight sees the AprilTags (7 s at most)
                 new SleepAction(2),   // getSecondSide(): 2 s at most
-                new SleepAction(5),   // shootAllBalls(), only if the second side is UP
                 toThirdSpot));
 
         // Background: the BIOBUZZ field picture in MeepMeepTesting/src/main/resources/biobuzz-field.png.
@@ -137,15 +136,14 @@ public class MeepMeepTesting {
     // They have the same names as the real SpinMotor and Intake in RoadRunnerExampleAuto.
 
     static class SpinMotor {
-        Action start()            { return new SleepAction(0); }    // instant on the robot
-        Action waitUntilAtSpeed() { return new SleepAction(0.25); } // up to speed and locked on (2 s at most)
-        Action stop()             { return new SleepAction(0); }
+        Action start() { return new SleepAction(0); }    // instant on the robot
+        Action stop()  { return new SleepAction(0); }
     }
 
     static class Intake {
         Action on()        { return new SleepAction(0); }
         Action backwards() { return new SleepAction(0); }
         Action off()       { return new SleepAction(0); }
-        Action feed()      { return new SleepAction(1.5); } // FEED_TIME_SEC on the robot
+        Action feed()      { return new SleepAction(2.0); } // lock on and get up to speed, then FEED_TIME_SEC
     }
 }

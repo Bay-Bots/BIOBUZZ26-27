@@ -22,8 +22,9 @@ import java.util.Locale;
  *
  *   - LimelightTagLockRpmStepUp shows the distance while you step the RPM by hand, to find the
  *     right RPM for each distance.
- *   - LimelightTagLockAutoRpm and OBTeleOp_Consolidated set the motor speed from the table for
- *     the distance they measure (OBTeleOp_Consolidated measures to the middle of the row of tags).
+ *   - TagLockAndAutoRpm (the turret and spin motor code that OBTeleOp_Consolidated, the autos and
+ *     LimelightTagLockAutoRpm all run) sets the motor speed from the table for the distance it
+ *     measures, to the middle of the row of tags.
  *
  * DISTANCE = the distance along the floor from the spot directly under the center of the
  * AprilTag to the spot directly under the Limelight's lens, in inches. The tag must be mounted
@@ -42,7 +43,7 @@ import java.util.Locale;
  *
  * The saved file is /sdcard/FIRST/settings/shooter_rpm_table.csv on the Robot Controller.
  * It is plain text, one point per line: distance in inches, then RPM (for example "48.0,3100").
- * Delete the file to go back to the built-in table in LimelightTagLockAutoRpm.
+ * Delete the file to go back to the built-in table in TagLockAndAutoRpm.
  */
 public final class ShooterRpmTable {
 
@@ -191,7 +192,7 @@ public final class ShooterRpmTable {
         return new ShooterRpmTable(d, r);
     }
 
-    /** The table as Java code, in case you want to paste it into LimelightTagLockAutoRpm. */
+    /** The table as Java code, in case you want to paste it into TagLockAndAutoRpm. */
     public String toJavaArrays() {
         StringBuilder d = new StringBuilder("TABLE_DISTANCE_IN = { ");
         StringBuilder r = new StringBuilder("TABLE_RPM         = { ");

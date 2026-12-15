@@ -20,8 +20,8 @@ Dashboard graphs, on the Driver Hub. Official docs: https://rr.brott.dev/docs/v1
 | [`TeamCode/.../PinpointLocalizer.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/PinpointLocalizer.java) | Reads the Pinpoint. Pod positions and directions live here |
 | [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes, set up for the Pinpoint and our two pods only (`TuningOpModes.java` lists them in order) |
 | [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus the spin motor, intake and turret from OB TeleOp Consolidated |
-| [`TeamCode/.../opmodes/autonomous/redAllianceAndWeAreBetterTeamSoYeah.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/redAllianceAndWeAreBetterTeamSoYeah.java) | `redAllianceAndWeAreBetterTeamSoYeah`: shoots, reads the AprilTags with the Limelight to pick what to do, and splines across the field under the center structure, in field coordinates. The turret aims and the spin motor picks its speed like in OB TeleOp Consolidated |
-| [`TeamCode/.../opmodes/autonomous/TagLockAndAutoRpm.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/TagLockAndAutoRpm.java) | A copy of OB TeleOp Consolidated's turret tag lock and auto RPM, for autos. It doesn't change when the TeleOp does: change both |
+| [`TeamCode/.../opmodes/autonomous/redAllianceAndWeAreBetterTeamSoYeah.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/redAllianceAndWeAreBetterTeamSoYeah.java) | `redAllianceAndWeAreBetterTeamSoYeah`: shoots, checks which tags the Limelight sees (only shown on the Driver Hub), splines across the field under the center structure, picks up, shoots again if it sees the AprilTags, and drives to a third spot, in field coordinates. It only feeds the spin motor while the turret is locked on and the motor is up to speed. The turret runs the TeleOp's own aiming code the whole time |
+| [`TeamCode/.../opmodes/TagLockAndAutoRpm.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/TagLockAndAutoRpm.java) | The turret tag lock and auto RPM: the ONE copy that OB TeleOp Consolidated, the autos and the Limelight test TeleOps all run. Change a setting there and it changes everywhere |
 | [`MeepMeepTesting/`](MeepMeepTesting/src/main/java/com/example/meepmeeptesting/MeepMeepTesting.java) | Path previewer that runs on your laptop |
 | [`TeamCode/.../opmodes/coordinatePointsGet.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/coordinatePointsGet.java) | Push or drive the robot to a spot; the Driver Hub shows that spot in MeepMeep coordinates |
 
@@ -255,7 +255,7 @@ and click the green ▶ next to `public static void main`.
 `MeepMeepTesting.java` and `redAllianceAndWeAreBetterTeamSoYeah.java`, so copy it straight across.
 In MeepMeep, `spin` and `intake` are stand-ins that only take time, for paths that use them like
 `RoadRunnerExampleAuto.java`'s. The `SleepAction`s after `PATH END` stand in for the auto's shooting,
-intake and Limelight steps.
+intake and Limelight steps (about how long each takes on the robot).
 
 **After tuning:** update `setConstraints(...)` in `MeepMeepTesting.java` with `maxWheelVel`,
 `maxProfileAccel`, `maxAngVel`, `maxAngAccel`, and the track width in inches
@@ -392,6 +392,8 @@ works this way.
 | Paths consistently too short or too long | `inPerTick` (Step 3) or `kV` (Steps 4 and 7) |
 | Turns too far or not far enough | `trackWidthTicks` (Step 6) |
 | Step 9 ends far off, heading short of 180 | Check the three gains aren't 0 (Step 8). Then scale `trackWidthTicks` by 180 ÷ the heading it ends at (139 → ×1.3) |
+| Driver Hub: `Limelight: NO DATA for ... s` | The Limelight lost power or its USB link. Plug it into the Control Hub's **USB 3.0** (blue) port with a short, good cable, strain-relieved, with slack for the turret to turn 180° each way. Check the battery and power wiring. It picks up again by itself when the Limelight is back (it takes a little while to boot): **don't scan the configuration again** |
+| Scanning the Limelight into the configuration deletes the motors and servos | A scan keeps only what it finds at that moment, so scanning while the hubs are still restarting after a re-plug drops them. You don't need to scan: `TagLockAndAutoRpm` reaches the Limelight at `172.29.0.1` even when it's missing from the configuration. If you scan anyway: **Edit** the active configuration (not New), wait until the robot has finished restarting, check that the hub still lists every motor and servo before you Save, and Cancel if it doesn't |
 
 Still stuck? Take a photo of the Driver Hub screen and ask in the FTC Discord's Road Runner channel,
 with a link to this code.
@@ -460,3 +462,8 @@ Road Runner FTC 0.1.25 needs SDK 10.0 or newer. It hasn't been tested on this ro
 - **Restored `opmodes/ShooterRpmTable.java`.** It was deleted on Dec 1, but
   `LimelightTagLockAutoRpm.java` still uses it, so the project didn't compile. If you meant to remove
   auto-RPM, delete `LimelightTagLockAutoRpm.java` too and the build will still work.
+- **One turret program for everything:** `opmodes/TagLockAndAutoRpm.java` is now the only copy of the
+  turret tag lock and auto RPM. OB TeleOp Consolidated, both autos and both Limelight test TeleOps run it.
+  The turret starts 180° of turret from servo 0 and turns 180° each way. It aims at the middle of the Cell
+  using the official BIOBUZZ tag positions. The autos only feed while it's locked on and up to speed, and
+  nothing waits for the Limelight.
