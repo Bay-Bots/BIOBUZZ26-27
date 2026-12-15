@@ -37,7 +37,7 @@ import java.util.List;
  *   The longest run (DOWN, then UP) takes about 27 seconds.
  *
  *   Start   (62.3, -11.6)   heading 0      front against the +x wall
- *   Via     (0, -43)        heading -90    under the center structure, without stopping
+ *   Via     (0, -39)        heading -90    under the center structure, without stopping
  *   Second  (-53.7, -23)    heading -180   facing the -x wall, and stops
  *   Third   (-47.1, -57.6)  heading -90    facing the -y wall
  *
@@ -131,11 +131,12 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
                 // 1) Leave the wall moving down and to the left (-135): away from the wall the robot faces,
                 //    and toward the gap under the center structure.
                 .setTangent(Math.toRadians(-135))
-                // 2) Go under the center structure, through (0, -43), moving toward -x (the last 180). The
+                // 2) Go under the center structure, through (0, -39), moving toward -x (the last 180). The
                 //    robot faces -90 there, so it turns clockwise (right) the whole way from 0 to -180; 90
                 //    would turn it the other way. It keeps moving into the next spline. A higher y (like
-                //    -40) passes closer to the center structure, a lower one (like -50) farther away.
-                .splineToSplineHeading(new Pose2d(0, -43, Math.toRadians(-90)), Math.toRadians(180))
+                //    -38) passes closer to the center structure, a lower one (like -43) farther away. -39 leaves
+                //    about 1" between an 18" robot and the structure's bottom-right corner; -37 or higher hits it.
+                .splineToSplineHeading(new Pose2d(0, -39, Math.toRadians(-90)), Math.toRadians(180))
                 // 3) Come up to the second spot (-53.7, -23), facing -180, arriving moving up and to the
                 //    left (135). It stops there.
                 .splineToSplineHeading(new Pose2d(-53.7, -23, Math.toRadians(-180)), Math.toRadians(135))
