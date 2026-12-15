@@ -1,22 +1,21 @@
 package org.firstinspires.ftc.teamcode.opmodes.autonomous;
 
+import androidx.annotation.NonNull;
+
+import com.acmerobotics.dashboard.canvas.Canvas;
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.acmerobotics.roadrunner.Action;
-import com.acmerobotics.roadrunner.ParallelAction;
 import com.acmerobotics.roadrunner.Pose2d;
-import com.acmerobotics.roadrunner.SequentialAction;
-import com.acmerobotics.roadrunner.SleepAction;
 import com.acmerobotics.roadrunner.ftc.Actions;
-import com.qualcomm.hardware.limelightvision.LLResult;
-import com.qualcomm.hardware.limelightvision.LLResultTypes;
-import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.MecanumDrive;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -24,6 +23,8 @@ import java.util.List;
  * the field in field coordinates, going under the center structure.
  *
  * WHAT IT DOES
+ *   From START to the end, the turret aims at the tags and the spin motor picks its speed from the tag
+ *   distance, the same as OB TeleOp Consolidated (see TagLockAndAutoRpm).
  *   1. At the start spot: shootAllBalls(). Afterwards the spin motor and the intake are off.
  *   2. getStartSide(): the Limelight looks for up to 2 seconds. Any tag 34-37 = UP, otherwise DOWN.
  *   3. If the start side is UP, the robot stays at the start spot and is done.
@@ -41,10 +42,9 @@ import java.util.List;
  *   Third   (-47.1, -57.6)  heading -90    facing the -y wall
  *
  * It uses OB TeleOp Consolidated's parts, with the same names and settings: the drive and the Pinpoint
- * (Road Runner), the spin motor "spinMotor", the intake "intakeLeft" + "intakeRight" (SpinMotor and Intake
- * from RoadRunnerExampleAuto), the Limelight "limelight" and the turret servo "camServo". The turret doesn't
- * aim here: it stays at the TeleOp's Init position, so the camera only sees the tags in front of it. During
- * Init, the Driver Hub lists the tags the camera sees, so you can check before pressing START.
+ * (Road Runner), the intake "intakeLeft" + "intakeRight", and, through TagLockAndAutoRpm, the Limelight
+ * "limelight", the turret servo "camServo", the spin motor "spinMotor" and the RGB light "rgbLight".
+ * During Init, the Driver Hub lists the tags the camera sees. The turret starts aiming at START.
  *
  * Run it only AFTER Road Runner is tuned (see ROADRUNNER_GUIDE.md). It launches anything that is loaded.
  *
@@ -73,11 +73,12 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     // and coordinatePointsGet.
     public static final Pose2d START_POSE = new Pose2d(62.3, -11.6, Math.toRadians(0));
 
-    // shootAllBalls(): runs the spin motor and the intake for this long, then turns both off.
+    // shootAllBalls(): runs the spin motor and the intake for this long in all, then turns both off.
     private static final double SHOOT_TIME_SEC = 5.0;
-    // Spin motor speed for shootAllBalls(). 2500 RPM is the TeleOp's starting speed. For a real match,
-    // use the RPM in the TeleOp's distance table for how far the robot is from the goal.
-    private static final double SHOOT_RPM = 2500.0;
+    // shootAllBalls() starts the intake once the spin motor is up to speed AND the turret is locked on
+    // (green light), so the shots go where the turret aims. If that takes longer than this, it starts the
+    // intake anyway.
+    private static final double MAX_WAIT_BEFORE_FEEDING_SEC = 2.0;
     // How long the intake runs at the second spot
     private static final double INTAKE_TIME_SEC = 5.0;
 
@@ -89,11 +90,12 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private static final int START_UP_FIRST_TAG = 34, START_UP_LAST_TAG = 37;   // getStartSide()
     private static final int SECOND_UP_FIRST_TAG = 30, SECOND_UP_LAST_TAG = 33; // getSecondSide()
 
-    // Limelight settings, the same as OB TeleOp Consolidated
-    private static final int PIPELINE_INDEX = 0;       // the Limelight pipeline set up for AprilTags
-    private static final long MAX_RESULT_AGE_MS = 250; // an older result means the Limelight stopped sending
-    // Where the turret servo stays: SERVO_START_POS in OB TeleOp Consolidated, where its Init puts it
-    private static final double TURRET_POSITION = 0.32;
+    // The intake, the same as OB TeleOp Consolidated: power for RT, and which way each motor turns
+    // (INTAKE_POWER, INTAKE_LEFT_DIRECTION and INTAKE_RIGHT_DIRECTION there). If you flip one there,
+    // flip it here too.
+    private static final double INTAKE_POWER = 1.0;
+    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.FORWARD;
+    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.REVERSE;
 
     public enum Side { UP, DOWN }
 
@@ -101,18 +103,26 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private Side secondSide = null;
 
     private MecanumDrive drive;
-    private RoadRunnerExampleAuto.SpinMotor spin;
-    private RoadRunnerExampleAuto.Intake intake;
-    private Limelight3A limelight;
+    private TagLockAndAutoRpm aim;  // the turret tag lock and the spin motor, as in the TeleOp
+    private DcMotorEx intakeLeft, intakeRight;
+    private String step = "";       // what the auto is doing, for the Driver Hub
 
     @Override
     public void runOpMode() {
         drive = new MecanumDrive(hardwareMap, START_POSE);
-        spin = new RoadRunnerExampleAuto.SpinMotor(hardwareMap);
-        intake = new RoadRunnerExampleAuto.Intake(hardwareMap);
-        Servo turret = hardwareMap.get(Servo.class, "camServo");
-        turret.setPosition(TURRET_POSITION);
-        limelight = hardwareMap.get(Limelight3A.class, "limelight");
+        // The turret goes to its start position (0.32) here, like the TeleOp's Init
+        aim = new TagLockAndAutoRpm(hardwareMap);
+
+        // BRAKE so the rollers stop right away
+        intakeLeft = hardwareMap.get(DcMotorEx.class, "intakeLeft");
+        intakeRight = hardwareMap.get(DcMotorEx.class, "intakeRight");
+        intakeLeft.setDirection(INTAKE_LEFT_DIRECTION);
+        intakeRight.setDirection(INTAKE_RIGHT_DIRECTION);
+        intakeLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        intakeRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        intakeLeft.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        intakeRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        setIntakePower(0.0);
 
         // Build the paths BEFORE start, so the robot moves the instant it's told to.
         // ============================== PATH START ==============================
@@ -143,24 +153,24 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         // =============================== PATH END ===============================
 
         // The Limelight takes a while to boot, so keep asking until it switches pipelines.
-        while (opModeInInit() && !limelight.pipelineSwitch(PIPELINE_INDEX)) {
+        while (opModeInInit() && !aim.limelightReady()) {
             telemetry.addLine("Waiting for the Limelight to respond");
             telemetry.update();
             sleep(500);
         }
-        // Without start(), getLatestResult() always returns null.
-        limelight.start();
+        aim.startLimelight();
 
-        // Until START: show what the camera sees, so you can check it's pointed at the tags.
+        // Until START: show what the camera sees. Nothing moves until START.
         while (opModeInInit()) {
+            aim.readCameraOnly();
             telemetry.addLine("redAllianceAndWeAreBetterTeamSoYeah. Is the robot at (62.3, -11.6), facing +x,");
             telemetry.addLine("with its front (motorFront end) against the +x wall? Press START.");
-            telemetry.addData("Limelight sees tags", tagsText(tagsInView()));
+            telemetry.addData("Limelight sees tags", tagsText(aim.tagIdsInView()));
             telemetry.update();
             sleep(50);
         }
         if (isStopRequested()) {
-            limelight.stop();
+            aim.stop();
             return;
         }
 
@@ -172,7 +182,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
 
         if (startSide == Side.DOWN) {
             // 3a) Drive to the second spot.
-            driveAlong(toSecondSpot);
+            driveAlong("Driving to the second spot", toSecondSpot);
             // 3b) Run the intake for 5 seconds.
             runIntake(INTAKE_TIME_SEC);
             // 3c) Which side is it now?
@@ -182,55 +192,72 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
                 shootAllBalls();
             }
             // 3e) Drive to the third spot.
-            driveAlong(toThirdSpot);
+            driveAlong("Driving to the third spot", toThirdSpot);
         }
         // If the start side is UP, the robot stays at the start spot.
 
-        limelight.stop();
-
-        // Where Road Runner thinks the robot ended up: compare with the path, and check with a tape measure.
-        Pose2d end = drive.localizer.getPose();
+        // Done. The turret keeps aiming until the end of the auto, like in the TeleOp.
+        step = "Done";
         while (opModeIsActive()) {
-            telemetry.addData("Start side", startSide);
-            telemetry.addData("Second side", secondSide == null ? "didn't look (start side UP)" : secondSide);
-            telemetry.addData("Ended at x (in)", "%.1f", end.position.x);
-            telemetry.addData("Ended at y (in)", "%.1f", end.position.y);
-            telemetry.addData("Ended at heading (deg)", "%.1f", Math.toDegrees(end.heading.toDouble()));
-            telemetry.update();
-            sleep(100);
+            aim.update();
+            showStatus();
         }
+        setIntakePower(0.0);
+        aim.stop();
     }
 
     /**
-     * Shoots everything that's loaded: runs the spin motor and the intake for SHOOT_TIME_SEC (5 s), then
-     * turns both off. The intake waits for the spin motor to get up to speed first (2 s at most), like
-     * pressing LT and then holding RT in the TeleOp, so the first ball isn't launched too slowly.
+     * Shoots everything that's loaded: runs the spin motor and the intake for SHOOT_TIME_SEC (5 s) in all,
+     * then turns both off. The spin motor's speed comes from the tag distance, like in the TeleOp. The
+     * intake starts once the spin motor is up to speed and the turret is locked on, like pressing LT and
+     * then holding RT once the light is green; after MAX_WAIT_BEFORE_FEEDING_SEC (2 s) it starts anyway.
      */
     private void shootAllBalls() {
-        if (!opModeIsActive()) return;
-        telemetry.addLine("shootAllBalls()");
-        telemetry.update();
-        Actions.runBlocking(new SequentialAction(
-                spin.start(SHOOT_RPM),
-                new ParallelAction(
-                        new SleepAction(SHOOT_TIME_SEC),
-                        new SequentialAction(spin.waitUntilAtSpeed(), intake.on())),
-                intake.off(),
-                spin.stop()));
+        step = "shootAllBalls()";
+        ElapsedTime timer = new ElapsedTime();
+        aim.spinOn();
+        boolean feeding = false;
+        while (opModeIsActive() && timer.seconds() < SHOOT_TIME_SEC) {
+            aim.update();
+            if (!feeding && ((aim.spinAtSpeed() && aim.isLocked()) || timer.seconds() >= MAX_WAIT_BEFORE_FEEDING_SEC)) {
+                setIntakePower(INTAKE_POWER);
+                feeding = true;
+            }
+            showStatus();
+        }
+        setIntakePower(0.0);
+        aim.spinOff();
     }
 
-    /** Runs the intake (like holding RT) for this many seconds, then stops it. */
+    /** Runs the intake (like holding RT) for this many seconds, then stops it. The turret keeps aiming. */
     private void runIntake(double seconds) {
-        if (!opModeIsActive()) return;
-        telemetry.addLine("Running the intake");
-        telemetry.update();
-        Actions.runBlocking(new SequentialAction(intake.on(), new SleepAction(seconds), intake.off()));
+        step = "Running the intake";
+        ElapsedTime timer = new ElapsedTime();
+        setIntakePower(INTAKE_POWER);
+        while (opModeIsActive() && timer.seconds() < seconds) {
+            aim.update();
+            showStatus();
+        }
+        setIntakePower(0.0);
     }
 
-    /** Follows a path built with drive.actionBuilder. */
-    private void driveAlong(Action path) {
+    /** Follows a path built with drive.actionBuilder, with the turret aiming the whole way. */
+    private void driveAlong(String what, Action path) {
         if (!opModeIsActive()) return;
-        Actions.runBlocking(path);
+        step = what;
+        Actions.runBlocking(new Action() {
+            @Override
+            public boolean run(@NonNull TelemetryPacket packet) {
+                aim.update();
+                showStatus();
+                return path.run(packet);
+            }
+
+            @Override
+            public void preview(@NonNull Canvas fieldOverlay) {
+                path.preview(fieldOverlay);
+            }
+        });
     }
 
     /**
@@ -252,35 +279,40 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     }
 
     /**
-     * Watches the Limelight for up to LOOK_TIME_SEC. Returns true as soon as it sees a tag with an id from
-     * firstTag to lastTag, or false if it doesn't see one in time.
+     * Watches the Limelight for up to LOOK_TIME_SEC, with the turret aiming. Returns true as soon as the
+     * camera sees a tag with an id from firstTag to lastTag (any tag in view, not only the one the turret
+     * aims at), or false if it doesn't see one in time.
      */
     private boolean seesTag(String name, int firstTag, int lastTag) {
+        step = name + ": looking for tags " + firstTag + "-" + lastTag;
         ElapsedTime timer = new ElapsedTime();
         while (opModeIsActive() && timer.seconds() < LOOK_TIME_SEC) {
-            List<Integer> tags = tagsInView();
-            for (int id : tags) {
+            aim.update();
+            for (int id : aim.tagIdsInView()) {
                 if (id >= firstTag && id <= lastTag) return true;
             }
-            telemetry.addLine(name + ": looking for tags " + firstTag + "-" + lastTag);
-            telemetry.addData("Limelight sees tags", tagsText(tags));
-            telemetry.update();
-            sleep(10);
+            showStatus();
         }
         return false;
     }
 
-    /** The ids of the AprilTags the Limelight sees right now (empty if none, or if it isn't sending data). */
-    private List<Integer> tagsInView() {
-        List<Integer> ids = new ArrayList<>();
-        LLResult result = limelight.getLatestResult();
-        if (result == null || result.getStaleness() > MAX_RESULT_AGE_MS) return ids;
-        List<LLResultTypes.FiducialResult> tags = result.getFiducialResults();
-        if (tags == null) return ids;
-        for (LLResultTypes.FiducialResult tag : tags) {
-            ids.add(tag.getFiducialId());
-        }
-        return ids;
+    /** Both intake motors always get the same power. */
+    private void setIntakePower(double power) {
+        intakeLeft.setPower(power);
+        intakeRight.setPower(power);
+    }
+
+    /** The Driver Hub: what the auto is doing, what it found, and what the turret and spin motor are doing. */
+    private void showStatus() {
+        telemetry.addData("Step", step);
+        telemetry.addData("Start side", startSide == null ? "not looked yet" : startSide);
+        telemetry.addData("Second side", secondSide == null ? "not looked yet" : secondSide);
+        telemetry.addData("Limelight sees tags", tagsText(aim.tagIdsInView()));
+        aim.addTelemetry(telemetry);
+        Pose2d pose = drive.localizer.getPose();
+        telemetry.addData("Robot (Road Runner)", "x %.1f  y %.1f  heading %.1f", pose.position.x, pose.position.y,
+                Math.toDegrees(pose.heading.toDouble()));
+        telemetry.update();
     }
 
     private static String tagsText(List<Integer> tags) {

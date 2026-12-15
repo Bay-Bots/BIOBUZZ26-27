@@ -1,0 +1,709 @@
+package org.firstinspires.ftc.teamcode.opmodes.autonomous;
+
+import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.limelightvision.LLResultTypes;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
+import org.firstinspires.ftc.robotcore.external.navigation.Position;
+import org.firstinspires.ftc.teamcode.opmodes.RgbIndicatorLight;
+import org.firstinspires.ftc.teamcode.opmodes.ShooterRpmTable;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * OB TeleOp Consolidated's turret tag lock (PART A) and auto RPM (PART B), for autos.
+ *
+ * This is a COPY of the TeleOp's code, with the same settings, so in an auto the turret aims and the spin
+ * motor picks its speed exactly like in the TeleOp. The TeleOp doesn't use this class: changing a setting
+ * in the TeleOp does not change it here, and the other way around. If you change one, change both.
+ * (How the tag lock and the DISTANCE -> RPM table work, and how to tune them: see the TeleOp and
+ * LimelightTagLockAutoRpm.)
+ *
+ * How it differs from the TeleOp:
+ *   - No buttons: spinOn() and spinOff() do what LT and LB do.
+ *   - The auto calls update() on every loop from START on. It reads the Limelight, aims the turret, sets
+ *     the light and sets the spin motor's speed, like one pass of the TeleOp's loop.
+ *   - No "Row check" on the Driver Hub. Use the TeleOp for that.
+ *
+ * Robot Configuration (the same names as the TeleOp): Limelight 3A "limelight", turret servo "camServo",
+ * goBILDA 6000 RPM motor "spinMotor", and the optional RGB light "rgbLight".
+ */
+public class TagLockAndAutoRpm {
+
+    // =========================
+    // Hardware names (must match the Robot Configuration)
+    // =========================
+    private static final String LIMELIGHT_NAME = "limelight";
+    private static final String CAM_SERVO_NAME = "camServo";
+    private static final String MOTOR_NAME     = "spinMotor";
+    private static final String LIGHT_NAME     = "rgbLight";
+
+    // =========================
+    // PART A: AprilTag (same as the TeleOp)
+    // =========================
+    private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
+    private static final int[] TARGET_TAG_IDS = { 30, 31, 32, 33, 34, 35, 36, 37 };   // the tags this program looks for
+
+    // =========================
+    // PART A: Aim at the middle of a row of tags (same as the TeleOp)
+    // =========================
+    // Each row's tag IDs in order from LEFT to RIGHT, as seen when you face the tags.
+    // PLACEHOLDER ORDER, NOT CHECKED ON THE FIELD: check it with the TeleOp's "Row check" line.
+    private static final int[][] TAG_ROWS = {
+            { 30, 31, 32, 33 },
+            { 34, 35, 36, 37 },
+    };
+
+    // Distance between the centers of two neighboring tags in a row, in inches. PLACEHOLDER.
+    private static final double TAG_SPACING_IN = 6.0;
+
+    // Which way the Limelight's 3D data counts sideways (see the TeleOp)
+    private static final boolean TAG_X_POINTS_RIGHT = true;
+
+    // A result older than this means the Limelight has stopped sending data
+    private static final long MAX_RESULT_AGE_MS = 250;
+
+    // =========================
+    // PART A: Camera servo (same as the TeleOp)
+    // =========================
+    // Degrees the turret turns when the servo goes from position 0.0 to 1.0 (see the TeleOp)
+    private static final double SERVO_RANGE_DEG = 1620.0 * 60.0 / 176.0;
+
+    // Servo position the turret starts at. The servo goes here when the auto is set up, and the
+    // search starts here. It is one end of the turret's travel.
+    private static final double SERVO_START_POS = 0.32;
+
+    // How far the turret may turn from the start, toward higher servo positions
+    private static final double TURRET_TRAVEL_DEG = 360.0;
+
+    // Ends of the turret's travel, as servo positions
+    private static final double SERVO_MIN_POS = SERVO_START_POS;
+    private static final double SERVO_MAX_POS = Math.min(1.0, SERVO_START_POS + TURRET_TRAVEL_DEG / SERVO_RANGE_DEG);
+
+    // true: a higher servo position turns the camera to the right (seen from behind the camera)
+    private static final boolean HIGHER_POSITION_TURNS_RIGHT = false;
+
+    // =========================
+    // PART A, Section 1: search (same as the TeleOp)
+    // =========================
+    private static final double SEARCH_SPEED_DEG_PER_SEC = 60.0;
+
+    // =========================
+    // PART A, Sections 2 and 3: align and stay locked (same as the TeleOp)
+    // =========================
+    private static final double TRACK_GAIN = 5.0;
+    private static final double ON_TARGET_DEG = 0.5;
+    private static final double LOCK_CONFIRM_SEC = 0.25;
+    private static final double LOST_TIMEOUT_SEC = 0.5;
+    private static final int TX_FILTER_FRAMES = 3;
+    private static final double TX_AVERAGE_SEC = 0.25;
+    private static final double MAX_LOOP_SEC = 0.1;
+
+    // When the turret is pressed against an end of its travel, a tag up to this far past that end
+    // still counts as centered; farther than this, the turret swings around for it
+    private static final double GO_AROUND_DEG = 2.0;
+    // ...and it must stay that far past for this long
+    private static final double GO_AROUND_SEC = 0.5;
+    // Middle of the turret's travel, as a servo position
+    private static final double MIDDLE_POS = (SERVO_MIN_POS + SERVO_MAX_POS) / 2;
+
+    // =========================
+    // PART A: RGB indicator light (same as the TeleOp)
+    // =========================
+    private static final double LIGHT_NO_DATA   = RgbIndicatorLight.OFF;     // Limelight not sending data
+    private static final double LIGHT_SEARCHING = RgbIndicatorLight.RED;     // Section 1: looking for a tag
+    private static final double LIGHT_ALIGNING  = RgbIndicatorLight.YELLOW;  // Section 2: centering on the tag
+    private static final double LIGHT_LOCKED    = RgbIndicatorLight.GREEN;   // Section 3: locked on the tag
+
+    private static final int NO_TAG = -1;
+
+    // =========================
+    // PART B: Motor (same as the TeleOp)
+    // =========================
+    private static final double TICKS_PER_REV = 28.0;
+    private static final double MAX_RPM = 6000.0;
+    // Speed used before the camera has measured a distance to a tag
+    private static final double DEFAULT_RPM = 2500.0;
+    // Flip to REVERSE if the motor spins the wrong way
+    private static final DcMotorSimple.Direction MOTOR_DIRECTION = DcMotorSimple.Direction.FORWARD;
+
+    // Only in the auto: "up to speed" = the actual RPM is this close to the target (the same as
+    // RoadRunnerExampleAuto's spin motor)
+    private static final double AT_SPEED_TOLERANCE_RPM = 100.0;
+
+    // =========================
+    // PART B: Built-in DISTANCE -> RPM table, the same as the TeleOp's. THE RPM NUMBERS ARE
+    // PLACEHOLDERS. Like in the TeleOp, it's only used if there is no table saved on the Robot
+    // Controller (/sdcard/FIRST/settings/shooter_rpm_table.csv, see ShooterRpmTable).
+    // =========================
+    private static final double[] TABLE_DISTANCE_IN = {   24,   36,   48,   60,   72,   96,  120,  144,  168 };
+    private static final double[] TABLE_RPM         = { 2500, 2800, 3100, 3400, 3700, 4300, 4900, 5500, 6000 };
+
+    private static final double DISTANCE_SMOOTHING = 0.3;
+    private static final double MIN_VALID_DISTANCE_IN = 2.0;
+    private static final double MAX_VALID_DISTANCE_IN = 400.0;
+
+    // =========================
+    // Hardware
+    // =========================
+    private final Limelight3A limelight;
+    private final Servo camServo;
+    private final Servo light;                        // RGB indicator light, or null if not configured
+    private final DcMotorEx motor;
+
+    // =========================
+    // PART A state
+    // =========================
+    private enum Section { SEARCH, ALIGN, LOCKED }
+
+    private Section section = Section.SEARCH;
+    private double servoPosition = SERVO_START_POS;   // where the servo is being told to go
+    private int searchDirection = +1;                 // +1: servo position going up, -1: going down
+    private boolean goingAround = false;              // swinging around to the far side for a tag
+    private double pastTheEndSec = 0;                 // how long the tag has stayed past an end of travel
+    private int followedTagId = NO_TAG;               // the tag Sections 2 and 3 aim with
+
+    // What the camera sees on this loop
+    private boolean limelightHasData;
+    private List<LLResultTypes.FiducialResult> tagsInView;   // every tag in view, or null
+    private LLResultTypes.FiducialResult tag;         // the target tag, or null if it is not in view
+    private double aimTx;                             // tx of the spot the turret aims at
+
+    // Aim at the middle of the row
+    private double aimOffsetDeg = 0.0;
+    private int aimOffsetTagId = NO_TAG;
+
+    private double lightShowing = RgbIndicatorLight.OFF;
+
+    private final ElapsedTime loopTimer = new ElapsedTime();
+    private final ElapsedTime sinceTagSeen = new ElapsedTime();
+    private boolean started = false;                  // false until the first update()
+    private double onTargetSec = 0;
+
+    // Vibration filter
+    private final ArrayDeque<Double> recentTx = new ArrayDeque<>();
+    private final ArrayDeque<double[]> recentMedians = new ArrayDeque<>();
+    private double steadyTx;
+    private double lastFrameTime = Double.NaN;
+    private final ElapsedTime clock = new ElapsedTime();   // the TeleOp uses getRuntime() for this
+
+    // =========================
+    // PART B state
+    // =========================
+    private enum MotorMode { WAITING_FOR_TAG, AUTO, HOLDING, STOPPED }
+
+    private MotorMode motorMode = MotorMode.STOPPED;
+    private double targetRpm = DEFAULT_RPM;
+
+    private boolean haveDistance = false;
+    private double smoothedDistanceIn = 0.0;
+    private double rawDistanceIn = 0.0;
+    private boolean noDataFromTag = false;
+
+    private final ShooterRpmTable table;
+    private final boolean tableFromFile;
+
+    /** Sets everything up like the TeleOp's Init: the turret goes to its start position, the motor and light are off. */
+    public TagLockAndAutoRpm(HardwareMap hardwareMap) {
+        limelight = hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME);
+        camServo = hardwareMap.get(Servo.class, CAM_SERVO_NAME);
+        motor = hardwareMap.get(DcMotorEx.class, MOTOR_NAME);
+
+        // FLOAT so it coasts to a stop instead of slamming the brakes at high RPM
+        motor.setDirection(MOTOR_DIRECTION);
+        motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        motor.setPower(0.0);
+
+        // A servo cannot report where it is, so send it to a known position to start from
+        camServo.setPosition(servoPosition);
+
+        // The light is optional, and stays off until START
+        light = hardwareMap.tryGet(Servo.class, LIGHT_NAME);
+        setLight(RgbIndicatorLight.OFF);
+
+        // Use the table saved on the Robot Controller if there is one, else the built-in one
+        ShooterRpmTable saved = ShooterRpmTable.loadOrNull();
+        tableFromFile = saved != null;
+        table = tableFromFile ? saved : new ShooterRpmTable(TABLE_DISTANCE_IN, TABLE_RPM);
+    }
+
+    /**
+     * Asks the Limelight to switch to the AprilTag pipeline. It takes a while to boot: call this until it
+     * returns true, then call startLimelight().
+     */
+    public boolean limelightReady() {
+        return limelight.pipelineSwitch(PIPELINE_INDEX);
+    }
+
+    /** Starts the Limelight. Without this, it never sends any data. */
+    public void startLimelight() {
+        limelight.start();
+    }
+
+    /**
+     * Before START: reads which tags the camera sees, for tagIdsInView(). It doesn't move anything or
+     * start the tag lock: that starts with the first update(), like the TeleOp's starts at Play.
+     */
+    public void readCameraOnly() {
+        LLResult result = limelight.getLatestResult();
+        limelightHasData = result != null && result.getStaleness() <= MAX_RESULT_AGE_MS;
+        tagsInView = limelightHasData ? result.getFiducialResults() : null;
+    }
+
+    /** One pass of the TeleOp's loop for PART A and PART B. Call it on every loop from START on. */
+    public void update() {
+        if (!started) {
+            started = true;
+            loopTimer.reset();
+        }
+        // Seconds since the last loop, so servo speeds do not depend on how fast the loop runs
+        double dt = Math.min(loopTimer.seconds(), MAX_LOOP_SEC);
+        loopTimer.reset();
+
+        // PART A: Limelight tag lock
+        lookForTag();
+        switch (section) {
+            case SEARCH: section1Search(dt); break;
+            case ALIGN:  section2Align(dt);  break;
+            case LOCKED: section3Locked(dt); break;
+        }
+        camServo.setPosition(servoPosition);
+        setLight(lightColor());
+
+        // PART B: Motor speed from tag distance
+        updateMotor();
+    }
+
+    /** Starts the spin motor, like LT. Its speed comes from the table from the next update() on. */
+    public void spinOn() {
+        if (motorMode == MotorMode.STOPPED) motorMode = MotorMode.WAITING_FOR_TAG;
+    }
+
+    /** Stops the spin motor, like LB. It coasts down. */
+    public void spinOff() {
+        motorMode = MotorMode.STOPPED;
+        motor.setPower(0.0);
+    }
+
+    /** True if the spin motor is running and within AT_SPEED_TOLERANCE_RPM of its target speed. */
+    public boolean spinAtSpeed() {
+        return motorMode != MotorMode.STOPPED && Math.abs(actualRpm() - targetRpm) <= AT_SPEED_TOLERANCE_RPM;
+    }
+
+    /** True while the turret is locked on (Section 3, the light is green). */
+    public boolean isLocked() {
+        return section == Section.LOCKED;
+    }
+
+    /** The ids of every AprilTag the camera saw on the last update() or readCameraOnly(). */
+    public List<Integer> tagIdsInView() {
+        List<Integer> ids = new ArrayList<>();
+        if (tagsInView == null) return ids;
+        for (LLResultTypes.FiducialResult t : tagsInView) ids.add(t.getFiducialId());
+        return ids;
+    }
+
+    /** At the end: stops the motor, turns off the light and stops the Limelight. */
+    public void stop() {
+        spinOff();
+        setLight(RgbIndicatorLight.OFF);
+        limelight.stop();
+    }
+
+    /** Adds what the turret and the spin motor are doing to the Driver Hub (call telemetry.update() after). */
+    public void addTelemetry(Telemetry telemetry) {
+        switch (section) {
+            case SEARCH: telemetry.addData("Turret", "1 - SEARCHING for AprilTag 30-37"); break;
+            case ALIGN:  telemetry.addData("Turret", "2 - ALIGNING on %s", followedText()); break;
+            case LOCKED: telemetry.addData("Turret", "3 - LOCKED on %s", followedText()); break;
+        }
+        if (!limelightHasData) telemetry.addData("tx", "waiting for Limelight data");
+        else if (tag == null) telemetry.addData("tx", "tag not in view");
+        else telemetry.addData("tx", "%.1f deg (this frame %.1f)", steadyTx, aimTx);
+        telemetry.addData("Turret position", "%.0f deg from start (servo %.3f)",
+                Math.abs(servoPosition - SERVO_START_POS) * SERVO_RANGE_DEG, servoPosition);
+        telemetry.addData("Light", light == null ? "none" : RgbIndicatorLight.name(lightShowing));
+
+        if (rawDistanceIn > 0.0) {
+            telemetry.addData("Floor distance", "%.1f in (smoothed %.1f in)", rawDistanceIn, smoothedDistanceIn);
+        } else if (noDataFromTag) {
+            telemetry.addData("Floor distance", "CAN'T MEASURE: " + ShooterRpmTable.noDistanceHelp());
+        } else if (haveDistance) {
+            telemetry.addData("Floor distance", "tag not in view (last %.1f in)", smoothedDistanceIn);
+        } else {
+            telemetry.addData("Floor distance", "no tag seen yet");
+        }
+        telemetry.addData("Table", tableFromFile ? "saved on the Robot Controller" : "built-in PLACEHOLDER table");
+        switch (motorMode) {
+            case WAITING_FOR_TAG: telemetry.addData("Spin motor", "DEFAULT %.0f RPM until a tag is seen", DEFAULT_RPM); break;
+            case AUTO:            telemetry.addData("Spin motor", "AUTO from distance"); break;
+            case HOLDING:         telemetry.addData("Spin motor", "HOLDING the speed for the last distance measured"); break;
+            case STOPPED:         telemetry.addData("Spin motor", "STOPPED"); break;
+        }
+        telemetry.addData("Spin RPM", "%.0f (target %.0f)", actualRpm(),
+                motorMode == MotorMode.STOPPED ? 0.0 : targetRpm);
+    }
+
+    private double actualRpm() {
+        return motor.getVelocity() * 60.0 / TICKS_PER_REV;
+    }
+
+    // =====================================================================================
+    // PART B - AUTO RPM FROM TAG DISTANCE (the TeleOp's updateMotor() and measureDistance(),
+    // without the buttons)
+    // =====================================================================================
+    private void updateMotor() {
+        // Measure the distance every loop (even while stopped), so the motor starts at the right speed
+        measureDistance();
+
+        if (motorMode != MotorMode.STOPPED) {
+            if (haveDistance) {
+                // Speed from the table. With no distance this loop (tag out of view), this is the
+                // speed for the last distance measured, so the motor keeps its speed.
+                targetRpm = Range.clip(table.rpmFor(smoothedDistanceIn), 0.0, MAX_RPM);
+                motorMode = (rawDistanceIn > 0.0) ? MotorMode.AUTO : MotorMode.HOLDING;
+            } else {
+                // No distance measured yet since START
+                motorMode = MotorMode.WAITING_FOR_TAG;
+                targetRpm = DEFAULT_RPM;
+            }
+        }
+
+        if (motorMode == MotorMode.STOPPED) {
+            // Cut power (coast) rather than commanding 0 velocity, which would actively brake
+            motor.setPower(0.0);
+        } else {
+            motor.setVelocity(targetRpm * TICKS_PER_REV / 60.0);
+        }
+    }
+
+    private void measureDistance() {
+        rawDistanceIn = 0.0;
+        noDataFromTag = false;
+        if (tag == null) return;
+
+        // 3D data if the Limelight sends it, otherwise the ty estimate (see ShooterRpmTable)
+        ShooterRpmTable.DistanceReading reading = ShooterRpmTable.measureFloorDistance(tag);
+        double distance = reading.inches;
+
+        // Measure to the middle of the row instead of to the tag
+        if (reading.source == ShooterRpmTable.DistanceSource.TAG_3D) {
+            Position camera = cameraFromTagInches(tag);
+            if (camera != null) {
+                distance = Math.hypot(sidewaysFromTag(camera) - inchesToRowMiddle(tag.getFiducialId()), camera.z);
+            }
+        }
+
+        if (distance < MIN_VALID_DISTANCE_IN || distance > MAX_VALID_DISTANCE_IN) {
+            noDataFromTag = true;
+            return;
+        }
+
+        rawDistanceIn = distance;
+        if (!haveDistance) {
+            smoothedDistanceIn = distance;   // first reading: start the filter right there
+            haveDistance = true;
+        } else {
+            smoothedDistanceIn += DISTANCE_SMOOTHING * (distance - smoothedDistanceIn);
+        }
+    }
+
+    // =====================================================================================
+    // PART A - reading the camera (the TeleOp's lookForTag(), without the Row check)
+    // =====================================================================================
+    private void lookForTag() {
+        LLResult result = limelight.getLatestResult();
+        limelightHasData = result != null && result.getStaleness() <= MAX_RESULT_AGE_MS;
+
+        tagsInView = limelightHasData ? result.getFiducialResults() : null;
+        tag = findTag(tagsInView);
+        if (tag == null) return;
+
+        // Sections 2 and 3 may switch to another tag of the same row: it aims at the same spot
+        if (section != Section.SEARCH) followedTagId = tag.getFiducialId();
+
+        aimTx = tag.getTargetXDegrees() + aimOffsetFor(tag);
+        sinceTagSeen.reset();
+
+        // Add each camera frame to the vibration filter only once
+        double frameTime = result.getTimestamp();
+        if (frameTime == 0 || frameTime != lastFrameTime) addToFilter(aimTx);
+        lastFrameTime = frameTime;
+    }
+
+    private void addToFilter(double tx) {
+        recentTx.addLast(tx);
+        while (recentTx.size() > TX_FILTER_FRAMES) recentTx.removeFirst();
+
+        double[] sorted = new double[recentTx.size()];
+        int i = 0;
+        for (double value : recentTx) sorted[i++] = value;
+        Arrays.sort(sorted);
+        int middle = sorted.length / 2;
+        double median = (sorted.length % 2 == 1) ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2.0;
+
+        double now = clock.seconds();
+        recentMedians.addLast(new double[] { now, median });
+        while (now - recentMedians.peekFirst()[0] > TX_AVERAGE_SEC) recentMedians.removeFirst();
+        double sum = 0;
+        for (double[] frame : recentMedians) sum += frame[1];
+        steadyTx = sum / recentMedians.size();
+    }
+
+    private LLResultTypes.FiducialResult findTag(List<LLResultTypes.FiducialResult> tags) {
+        if (tags == null) return null;
+
+        LLResultTypes.FiducialResult best = null;
+        for (LLResultTypes.FiducialResult candidate : tags) {
+            if (!isWanted(candidate.getFiducialId())) continue;
+            if (best == null || isBetter(candidate, best)) best = candidate;
+        }
+        return best;
+    }
+
+    private boolean isWanted(int tagId) {
+        boolean isTarget = false;
+        for (int targetId : TARGET_TAG_IDS) {
+            if (tagId == targetId) isTarget = true;
+        }
+        return isTarget && (section == Section.SEARCH || inSameRow(tagId, followedTagId));
+    }
+
+    private boolean isBetter(LLResultTypes.FiducialResult a, LLResultTypes.FiducialResult b) {
+        if (section != Section.SEARCH) {
+            double aFromMiddle = Math.abs(inchesToRowMiddle(a.getFiducialId()));
+            double bFromMiddle = Math.abs(inchesToRowMiddle(b.getFiducialId()));
+            if (aFromMiddle != bFromMiddle) return aFromMiddle < bFromMiddle;
+            if (a.getFiducialId() == followedTagId) return true;
+            if (b.getFiducialId() == followedTagId) return false;
+        }
+        return a.getTargetArea() > b.getTargetArea();
+    }
+
+    // =====================================================================================
+    // PART A, SECTION 1 - SEARCH (same as the TeleOp)
+    // =====================================================================================
+    private void section1Search(double dt) {
+        if (goingAround && (searchDirection > 0 ? servoPosition >= MIDDLE_POS : servoPosition <= MIDDLE_POS)) {
+            goingAround = false;
+        }
+        if (tag != null && goingAround) clearFilter();
+        else if (tag != null) {
+            followedTagId = tag.getFiducialId();
+            onTargetSec = 0;
+            pastTheEndSec = 0;
+            section = Section.ALIGN;
+            return;
+        }
+
+        // No camera data: wait here instead of sweeping past a tag the camera cannot report
+        if (!limelightHasData) return;
+
+        servoPosition += searchDirection * SEARCH_SPEED_DEG_PER_SEC * dt / SERVO_RANGE_DEG;
+
+        if (servoPosition >= SERVO_MAX_POS) {
+            servoPosition = SERVO_MAX_POS;
+            searchDirection = -1;
+        } else if (servoPosition <= SERVO_MIN_POS) {
+            servoPosition = SERVO_MIN_POS;
+            searchDirection = +1;
+        }
+    }
+
+    // =====================================================================================
+    // PART A, SECTION 2 - ALIGN (same as the TeleOp)
+    // =====================================================================================
+    private void section2Align(double dt) {
+        if (tagIsLost()) {
+            goBackToSearch();
+            return;
+        }
+        if (tag == null) return;
+
+        if (shouldGoAround(dt)) {
+            goAroundTheOtherWay();
+            return;
+        }
+
+        turnToward(aimTx, dt);
+
+        double past = degreesPastTheEnd();
+        boolean centered = Math.abs(steadyTx) <= ON_TARGET_DEG || (past > 0 && past <= GO_AROUND_DEG);
+        if (centered) onTargetSec += dt;
+        else onTargetSec = 0;
+        if (onTargetSec >= LOCK_CONFIRM_SEC) section = Section.LOCKED;
+    }
+
+    // =====================================================================================
+    // PART A, SECTION 3 - LOCKED (same as the TeleOp)
+    // =====================================================================================
+    private void section3Locked(double dt) {
+        if (tagIsLost()) {
+            goBackToSearch();
+            return;
+        }
+        if (tag == null) return;
+
+        if (shouldGoAround(dt)) {
+            goAroundTheOtherWay();
+            return;
+        }
+
+        if (Math.abs(steadyTx) > ON_TARGET_DEG) turnToward(aimTx, dt);
+    }
+
+    // =====================================================================================
+    // PART A - shared by the sections (same as the TeleOp)
+    // =====================================================================================
+    private double aimOffsetFor(LLResultTypes.FiducialResult tag) {
+        int id = tag.getFiducialId();
+        Position camera = cameraFromTagInches(tag);
+        if (camera != null) {
+            aimOffsetDeg = degreesToRowMiddle(camera, inchesToRowMiddle(id), tag.getTargetYDegrees());
+            aimOffsetTagId = id;
+        } else if (aimOffsetTagId != id) {
+            aimOffsetDeg = 0.0;
+            aimOffsetTagId = NO_TAG;
+        }
+        return aimOffsetDeg;
+    }
+
+    private static double degreesToRowMiddle(Position camera, double toMiddleIn, double tyDeg) {
+        if (toMiddleIn == 0.0) return 0.0;
+
+        double right = sidewaysFromTag(camera);
+        double out = Math.abs(camera.z);
+        double alongFloor = Math.atan2(toMiddleIn - right, out) - Math.atan2(-right, out);
+
+        double floor = Math.hypot(camera.x, camera.z);
+        double cosUp = floor / Math.hypot(floor, camera.y);
+        return Math.toDegrees(alongFloor) * cosUp / Math.cos(Math.toRadians(tyDeg));
+    }
+
+    private static double inchesToRowMiddle(int tagId) {
+        int[] row = rowOf(tagId);
+        if (row == null) return 0.0;
+        return ((row.length - 1) / 2.0 - placeInRow(row, tagId)) * TAG_SPACING_IN;
+    }
+
+    private static int[] rowOf(int tagId) {
+        for (int[] row : TAG_ROWS) {
+            if (placeInRow(row, tagId) >= 0) return row;
+        }
+        return null;
+    }
+
+    private static int placeInRow(int[] row, int tagId) {
+        for (int i = 0; i < row.length; i++) {
+            if (row[i] == tagId) return i;
+        }
+        return -1;
+    }
+
+    private static boolean inSameRow(int tagA, int tagB) {
+        if (tagA == tagB) return true;
+        int[] row = rowOf(tagA);
+        return row != null && row == rowOf(tagB);
+    }
+
+    private static Position cameraFromTagInches(LLResultTypes.FiducialResult tag) {
+        Pose3D pose = tag.getCameraPoseTargetSpace();
+        if (pose == null || pose.getPosition() == null) return null;
+
+        Position p = pose.getPosition().toUnit(DistanceUnit.INCH);
+        if (p.x == 0.0 && p.y == 0.0 && p.z == 0.0) return null;
+        return p;
+    }
+
+    private static double sidewaysFromTag(Position camera) {
+        return TAG_X_POINTS_RIGHT ? camera.x : -camera.x;
+    }
+
+    private void turnToward(double txDegrees, double dt) {
+        double degreesRight = TRACK_GAIN * txDegrees * dt;
+        double positionChange = degreesRight / SERVO_RANGE_DEG;
+        if (!HIGHER_POSITION_TURNS_RIGHT) positionChange = -positionChange;
+
+        servoPosition = Range.clip(servoPosition + positionChange, SERVO_MIN_POS, SERVO_MAX_POS);
+    }
+
+    private double lightColor() {
+        if (!limelightHasData) return LIGHT_NO_DATA;
+        switch (section) {
+            case ALIGN:  return LIGHT_ALIGNING;
+            case LOCKED: return LIGHT_LOCKED;
+            default:     return LIGHT_SEARCHING;
+        }
+    }
+
+    private void setLight(double color) {
+        lightShowing = color;
+        if (light != null) light.setPosition(color);
+    }
+
+    private boolean tagIsLost() {
+        return tag == null && sinceTagSeen.seconds() > LOST_TIMEOUT_SEC;
+    }
+
+    private double degreesPastTheEnd() {
+        double change = steadyTx / SERVO_RANGE_DEG;
+        double target = servoPosition + (HIGHER_POSITION_TURNS_RIGHT ? change : -change);
+        if (servoPosition <= SERVO_MIN_POS && target < SERVO_MIN_POS) return (SERVO_MIN_POS - target) * SERVO_RANGE_DEG;
+        if (servoPosition >= SERVO_MAX_POS && target > SERVO_MAX_POS) return (target - SERVO_MAX_POS) * SERVO_RANGE_DEG;
+        return 0;
+    }
+
+    private boolean shouldGoAround(double dt) {
+        double past = degreesPastTheEnd();
+        double travelDeg = (SERVO_MAX_POS - SERVO_MIN_POS) * SERVO_RANGE_DEG;
+        if (past > GO_AROUND_DEG && 360.0 - past <= travelDeg) pastTheEndSec += dt;
+        else pastTheEndSec = 0;
+        return pastTheEndSec >= GO_AROUND_SEC;
+    }
+
+    private void goAroundTheOtherWay() {
+        searchDirection = servoPosition <= SERVO_MIN_POS ? +1 : -1;
+        goingAround = true;
+        pastTheEndSec = 0;
+        followedTagId = NO_TAG;
+        clearFilter();
+        section = Section.SEARCH;
+    }
+
+    private void clearFilter() {
+        recentTx.clear();
+        recentMedians.clear();
+        lastFrameTime = Double.NaN;
+    }
+
+    private void goBackToSearch() {
+        boolean lastSeenOnRight = aimTx > 0;
+        searchDirection = (lastSeenOnRight == HIGHER_POSITION_TURNS_RIGHT) ? +1 : -1;
+        followedTagId = NO_TAG;
+        goingAround = false;
+        clearFilter();
+        section = Section.SEARCH;
+    }
+
+    /** What Sections 2 and 3 aim at: "the middle of tags 30-33 (using tag 31)", or "AprilTag 37" */
+    private String followedText() {
+        int[] row = rowOf(followedTagId);
+        if (row == null) return "AprilTag " + followedTagId;
+        return String.format("the middle of tags %d-%d (using tag %d)", row[0], row[row.length - 1], followedTagId);
+    }
+}
