@@ -190,6 +190,7 @@ public class TagLockAndAutoRpm {
 
     private final ElapsedTime loopTimer = new ElapsedTime();
     private final ElapsedTime sinceTagSeen = new ElapsedTime();
+    private double lastHeadingRad = Double.NaN;       // robot heading on the last update(heading)
     private boolean started = false;                  // false until the first update()
     private double onTargetSec = 0;
 
@@ -265,7 +266,29 @@ public class TagLockAndAutoRpm {
         tagsInView = limelightHasData ? result.getFiducialResults() : null;
     }
 
-    /** One pass of the TeleOp's loop for PART A and PART B. Call it on every loop from START on. */
+    /**
+     * One pass of the TeleOp's loop for PART A and PART B, for an auto: call it on every loop from START on,
+     * with the robot's heading from Road Runner (radians).
+     *
+     * The robot turns much faster in an auto (up to 180 degrees a second) than a driver turns it, too fast
+     * for the camera alone to follow: the tag left the view and the turret searched or swung the wrong
+     * way. So first, the turret turns back by however much the robot turned since the last loop, which
+     * keeps it pointing the same way on the field. Then the TeleOp's tag lock corrects what's left.
+     */
+    public void update(double robotHeadingRad) {
+        if (!Double.isNaN(lastHeadingRad)) {
+            double turnedLeftDeg = Math.toDegrees(Math.atan2(Math.sin(robotHeadingRad - lastHeadingRad),
+                    Math.cos(robotHeadingRad - lastHeadingRad)));
+            // The robot turned left, so the turret turns right by the same amount (and the other way round)
+            double positionChange = turnedLeftDeg / SERVO_RANGE_DEG;
+            if (!HIGHER_POSITION_TURNS_RIGHT) positionChange = -positionChange;
+            servoPosition = Range.clip(servoPosition + positionChange, SERVO_MIN_POS, SERVO_MAX_POS);
+        }
+        lastHeadingRad = robotHeadingRad;
+        update();
+    }
+
+    /** One pass of the TeleOp's loop for PART A and PART B, without making up for the robot turning. */
     public void update() {
         if (!started) {
             started = true;
