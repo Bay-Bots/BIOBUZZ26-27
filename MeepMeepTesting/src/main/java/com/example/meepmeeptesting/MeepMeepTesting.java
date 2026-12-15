@@ -61,27 +61,37 @@ public class MeepMeepTesting {
 
         // Same variable names as RoadRunnerExampleAuto, so the path code below works in both files.
         DriveShim drive = myBot.getDrive();
-        Shooter shooter = new Shooter();
+        SpinMotor spin = new SpinMotor();
         Intake intake = new Intake();
 
         // ============================== PATH START ==============================
         Action path = drive.actionBuilder(START_POSE)
-                // 1) Start the shooter and, at the same time, drive forward 24" to the shooting spot.
-                //    afterTime(0, X) = "start X now and keep going" (X runs in parallel with the driving).
-                .afterTime(0, shooter.spinUp())
+                // 1) Start the spin motor (LT in the TeleOp) and, at the same time, drive forward 24" to the
+                //    launch spot. afterTime(0, X) = "start X now and keep going" (X runs while driving).
+                //    2500 RPM is the TeleOp's starting speed. For a real auto, use the RPM in the TeleOp's
+                //    distance table for how far the launch spot is from the goal.
+                .afterTime(0, spin.start(2500))
                 .lineToX(24)
-                // 2) Stop and shoot. stopAndAdd(X) = "stop driving, do X, wait for it to finish".
-                .stopAndAdd(shooter.shoot())
-                // 3) Slide to the pickup spot, turning to face it on the way (90 degrees = facing +y).
+                // 2) Launch: wait until the spin motor is up to speed, then run the intake to feed it
+                //    (holding RT). stopAndAdd(X) = "stop driving, do X, wait for it to finish".
+                .stopAndAdd(spin.waitUntilAtSpeed())
+                .stopAndAdd(intake.feed())
+                // 3) Stop the spin motor (LB) so the intake doesn't launch what it picks up. Slide to the
+                //    pickup spot, turning on the way to 90 degrees: Road Runner's front faces +y. If the
+                //    intake is on the other end, use -90 so the intake goes first.
+                .stopAndAdd(spin.stop())
                 .strafeToLinearHeading(new Vector2d(30, 18), Math.toRadians(90))
-                // 4) Intake on, creep 18" forward through the pickup at 10 in/s, then intake off.
+                // 4) Intake on (RT), creep 18" through the pickup at 10 in/s, then intake off.
                 .afterTime(0, intake.on())
                 .strafeTo(new Vector2d(30, 36), new TranslationalVelConstraint(10))
                 .stopAndAdd(intake.off())
-                // 5) Back to the shooting spot, turning to face forward again. Shoot, then stop the flywheels.
+                // 5) Start the spin motor again and drive back to the launch spot, turning to face forward.
+                //    Launch, then stop the spin motor.
+                .afterTime(0, spin.start(2500))
                 .strafeToLinearHeading(new Vector2d(24, 0), Math.toRadians(0))
-                .stopAndAdd(shooter.shoot())
-                .stopAndAdd(shooter.stop())
+                .stopAndAdd(spin.waitUntilAtSpeed())
+                .stopAndAdd(intake.feed())
+                .stopAndAdd(spin.stop())
                 // 6) Park with a smooth curve.
                 //    setTangent(angle) = the direction the robot starts MOVING (0 = toward +x).
                 //    splineTo(point, angle) = drive to the point, arriving while moving in that direction.
@@ -116,16 +126,18 @@ public class MeepMeepTesting {
     }
 
     // MeepMeep can't move real motors, so these stand-ins only take about as long as the real ones.
-    // They have the same names as the real Shooter and Intake in RoadRunnerExampleAuto.
+    // They have the same names as the real SpinMotor and Intake in RoadRunnerExampleAuto.
 
-    static class Shooter {
-        Action spinUp() { return new SleepAction(0); }   // instant on the robot
-        Action shoot()  { return new SleepAction(1.0); } // about 1 second on the robot (wait for speed + fire)
-        Action stop()   { return new SleepAction(0); }
+    static class SpinMotor {
+        Action start(double rpm)  { return new SleepAction(0); }    // instant on the robot
+        Action waitUntilAtSpeed() { return new SleepAction(0.25); } // usually up to speed by then (2 s at most)
+        Action stop()             { return new SleepAction(0); }
     }
 
     static class Intake {
-        Action on()  { return new SleepAction(0); }
-        Action off() { return new SleepAction(0); }
+        Action on()        { return new SleepAction(0); }
+        Action backwards() { return new SleepAction(0); }
+        Action off()       { return new SleepAction(0); }
+        Action feed()      { return new SleepAction(1.5); } // FEED_TIME_SEC on the robot
     }
 }
