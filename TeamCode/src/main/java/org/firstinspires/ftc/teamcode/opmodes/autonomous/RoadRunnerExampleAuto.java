@@ -7,6 +7,8 @@ import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.acmerobotics.roadrunner.Action;
 import com.acmerobotics.roadrunner.InstantAction;
 import com.acmerobotics.roadrunner.Pose2d;
+import com.acmerobotics.roadrunner.SequentialAction;
+import com.acmerobotics.roadrunner.SleepAction;
 import com.acmerobotics.roadrunner.TranslationalVelConstraint;
 import com.acmerobotics.roadrunner.Vector2d;
 import com.acmerobotics.roadrunner.ftc.Actions;
@@ -19,7 +21,6 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.MecanumDrive;
-import org.firstinspires.ftc.teamcode.opmodes.TagLockAndAutoRpm;
 
 /**
  * Example Road Runner autonomous: a template for our real autos.
@@ -30,17 +31,16 @@ import org.firstinspires.ftc.teamcode.opmodes.TagLockAndAutoRpm;
  * It only uses what OB TeleOp Consolidated uses, with the same names and settings:
  *   - the drive motors and the Pinpoint (Road Runner)
  *   - the intake "intakeLeft" + "intakeRight": RT runs it and RB runs it backwards in the TeleOp
- *   - through TagLockAndAutoRpm (the TeleOp's own turret and spin motor code, not a copy): the Limelight
- *     "limelight", the turret servo "camServo", the spin motor "spinMotor" and the RGB light "rgbLight"
+ *   - through TagLockAndAutoRpm (a copy of the TeleOp's PART A and PART B): the Limelight "limelight",
+ *     the turret servo "camServo", the spin motor "spinMotor" and the RGB light "rgbLight"
  *
  * THE TURRET AIMS THE WHOLE TIME, like the TeleOp: from START to the end of the auto, on every loop
  * (while driving, launching, picking up and after the path), it searches for the tags, aligns and stays
  * locked on. The spin motor takes its speed from the tag distance, like the TeleOp. Like the TeleOp, the
- * turret goes to its start at INIT (180 degrees of turret from servo position 0) and starts moving at START.
+ * turret goes to 0.32 at INIT and starts moving at START.
  *
- * Launching works like the TeleOp: start the spin motor (hold LT), and run the intake (hold RT) to feed the game
- * pieces into it, but ONLY while the turret is locked on (green light) and the motor is up to speed.
- * intake.feed() stops the intake whenever either is lost, and gives up if it can't start (see Intake).
+ * Launching works like the TeleOp: start the spin motor (LT), wait until it's up to speed and the turret
+ * is locked on (green light), then run the intake (hold RT) to feed the game pieces into it.
  *
  * What it does (start-relative, so it needs about 5 ft of open floor in front of the robot and 4 ft to
  * its left): drive 24" forward while the spin motor speeds up, launch, stop the spin motor and slide over
@@ -69,11 +69,10 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
     @Override
     public void runOpMode() {
         MecanumDrive drive = new MecanumDrive(hardwareMap, START_POSE);
-        // The turret tag lock and the spin motor, the same code as the TeleOp. The turret goes to its start
-        // here, and the Limelight starts.
+        // The turret tag lock and the spin motor, the same as the TeleOp. The turret goes to 0.32 here.
         TagLockAndAutoRpm aim = new TagLockAndAutoRpm(hardwareMap);
         SpinMotor spin = new SpinMotor(aim);
-        Intake intake = new Intake(hardwareMap, aim);
+        Intake intake = new Intake(hardwareMap);
 
         // Build the path BEFORE start. Building takes a moment, so doing it now means the robot moves the
         // instant START is pressed.
@@ -84,10 +83,12 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
                 //    Its speed comes from the tag distance, like the TeleOp.
                 .afterTime(0, spin.start())
                 .lineToX(24)
-                // 2) Launch: run the intake to feed the spin motor (holding RT), only while the turret is locked
-                //    on and the motor is up to speed. stopAndAdd(X) = "stop driving, do X, wait for it to finish".
+                // 2) Launch: wait until the spin motor is up to speed and the turret is locked on, then run
+                //    the intake to feed it
+                //    (holding RT). stopAndAdd(X) = "stop driving, do X, wait for it to finish".
+                .stopAndAdd(spin.waitUntilAtSpeed())
                 .stopAndAdd(intake.feed())
-                // 3) Stop the spin motor (let go of LT) so the intake doesn't launch what it picks up. Slide to the
+                // 3) Stop the spin motor (LB) so the intake doesn't launch what it picks up. Slide to the
                 //    pickup spot, turning on the way to 90 degrees: Road Runner's front faces +y. If the
                 //    intake is on the other end, use -90 so the intake goes first.
                 .stopAndAdd(spin.stop())
@@ -100,6 +101,7 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
                 //    Launch, then stop the spin motor.
                 .afterTime(0, spin.start())
                 .strafeToLinearHeading(new Vector2d(24, 0), Math.toRadians(0))
+                .stopAndAdd(spin.waitUntilAtSpeed())
                 .stopAndAdd(intake.feed())
                 .stopAndAdd(spin.stop())
                 // 6) Park with a smooth curve.
@@ -110,12 +112,18 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
                 .build();
         // =============================== PATH END ===============================
 
-        // Until START: show what the camera sees. Nothing moves until START, and nothing waits for the
-        // Limelight: if it's still booting, START works anyway and the turret starts once the data comes.
+        // The Limelight takes a while to boot, so keep asking until it switches pipelines (like the TeleOp)
+        while (opModeInInit() && !aim.limelightReady()) {
+            telemetry.addLine("Waiting for the Limelight to respond");
+            telemetry.update();
+            sleep(500);
+        }
+        aim.startLimelight();
+
+        // Until START: show what the camera sees. Nothing moves until START.
         while (opModeInInit()) {
             aim.readCameraOnly();
             telemetry.addLine("Ready. Is the robot at the start spot, facing forward? Press START.");
-            telemetry.addData("Limelight", aim.limelightStatus());
             telemetry.addData("Limelight sees tags", aim.tagIdsInView().isEmpty() ? "none" : aim.tagIdsInView());
             telemetry.update();
             sleep(50);
@@ -167,6 +175,8 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
      * speed comes from the tag distance (2500 RPM until a tag has been measured).
      */
     public static class SpinMotor {
+        private static final double MAX_WAIT_SEC = 2.0; // launch anyway after waiting this long
+
         private final TagLockAndAutoRpm aim;
 
         public SpinMotor(TagLockAndAutoRpm aim) {
@@ -178,9 +188,37 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
             return new InstantAction(aim::spinOn);
         }
 
-        /** Stops the motor (like letting go of LT). It coasts down. */
+        /** Stops the motor (like LB). It coasts down. */
         public Action stop() {
             return new InstantAction(aim::spinOff);
+        }
+
+        /**
+         * Waits until the motor is up to speed AND the turret is locked on (green light), or MAX_WAIT_SEC,
+         * whichever comes first.
+         */
+        public Action waitUntilAtSpeed() {
+            return new WaitUntilAtSpeed();
+        }
+
+        /**
+         * A custom Action. Road Runner calls run() over and over (every few milliseconds) until it returns false.
+         *   return true  = "not done yet, call me again"
+         *   return false = "done, move on"
+         * Never use sleep() or a while loop inside run(): it would freeze everything else, including driving
+         * and the turret.
+         */
+        private class WaitUntilAtSpeed implements Action {
+            private ElapsedTime timer = null;
+
+            @Override
+            public boolean run(@NonNull TelemetryPacket packet) {
+                if (timer == null) {
+                    timer = new ElapsedTime(); // first call: start the timeout clock
+                }
+                boolean ready = aim.spinAtSpeed() && aim.isLocked();
+                return !ready && timer.seconds() < MAX_WAIT_SEC;
+            }
         }
     }
 
@@ -191,20 +229,13 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
     public static class Intake {
         private static final double POWER = 1.0;           // INTAKE_POWER in the TeleOp
         private static final double BACKWARDS_POWER = 1.0; // INTAKE_REVERSE_POWER in the TeleOp
-        // How long feed() runs the intake in all (only counting while the turret is locked on and the spin
-        // motor is up to speed): long enough to push every game piece into the spin motor. Time it in the
-        // TeleOp: how long RT has to be held until the last one is launched.
+        // How long feed() runs the intake: long enough to push every game piece into the spin motor.
+        // Time it in the TeleOp: how long RT has to be held until the last one is launched.
         private static final double FEED_TIME_SEC = 1.5;
-        // feed() gives up, without feeding, if it can't start within this long
-        private static final double FEED_START_TIMEOUT_SEC = 4.0;
-        // feed() never takes longer than this in all, even if the feeding keeps stopping
-        private static final double FEED_MAX_SEC = 6.0;
 
         private final DcMotorEx left, right;
-        private final TagLockAndAutoRpm aim;
 
-        public Intake(HardwareMap hardwareMap, TagLockAndAutoRpm aim) {
-            this.aim = aim;
+        public Intake(HardwareMap hardwareMap) {
             left = hardwareMap.get(DcMotorEx.class, "intakeLeft");
             right = hardwareMap.get(DcMotorEx.class, "intakeRight");
             // INTAKE_LEFT_DIRECTION and INTAKE_RIGHT_DIRECTION in the TeleOp. If you flip one there,
@@ -239,55 +270,9 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
             return new InstantAction(() -> setPower(0.0));
         }
 
-        /**
-         * Launches: runs the intake to feed the game pieces into the spin motor, but only while the turret
-         * is locked on AND the spin motor is up to speed (aim.readyToShoot()). If either is lost, the intake
-         * stops until both are back. Done once it has fed for FEED_TIME_SEC. If it can't start within
-         * FEED_START_TIMEOUT_SEC (no tags in view, or the spin motor is off), it gives up without feeding.
-         * The spin motor must be started first (spin.start()).
-         */
+        /** Launches: runs the intake for FEED_TIME_SEC to feed the game pieces into the spin motor, then stops it. */
         public Action feed() {
-            return new Feed();
-        }
-
-        /**
-         * A custom Action. Road Runner calls run() over and over (every few milliseconds) until it returns false.
-         *   return true  = "not done yet, call me again"
-         *   return false = "done, move on"
-         * Never use sleep() or a while loop inside run(): it would freeze everything else, including driving
-         * and the turret.
-         */
-        private class Feed implements Action {
-            private ElapsedTime total = null;
-            private final ElapsedTime loopTimer = new ElapsedTime();
-            private double fedSec = 0;
-            private boolean feeding = false;
-
-            @Override
-            public boolean run(@NonNull TelemetryPacket packet) {
-                if (total == null) {
-                    total = new ElapsedTime(); // first call: start the clocks
-                    loopTimer.reset();
-                }
-                double dt = loopTimer.seconds();
-                loopTimer.reset();
-                if (feeding) fedSec += dt;     // the intake ran since the last call
-
-                boolean done = fedSec >= FEED_TIME_SEC
-                        || (fedSec == 0 && total.seconds() >= FEED_START_TIMEOUT_SEC)
-                        || total.seconds() >= FEED_MAX_SEC;
-                if (done) {
-                    setPower(0.0);
-                    return false;
-                }
-
-                boolean ready = aim.readyToShoot();
-                if (ready != feeding) {
-                    feeding = ready;
-                    setPower(feeding ? POWER : 0.0);
-                }
-                return true;
-            }
+            return new SequentialAction(on(), new SleepAction(FEED_TIME_SEC), off());
         }
     }
 }
