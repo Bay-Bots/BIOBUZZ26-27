@@ -99,15 +99,14 @@ public class MeepMeepTesting {
         // =============================== PATH END ===============================
 
         // The auto's steps between and around the two paths, with how long each takes. This shows the
-        // longest run: the start side is DOWN and the second side is UP. If the start side is UP, the
-        // robot stays at the start spot.
+        // longest run (about 29 s): the second side is UP, and both shots wait the full 4 s for the
+        // turret to lock on and the spin motor to get up to speed.
         myBot.runAction(new SequentialAction(
-                new SleepAction(5),   // shootAllBalls()
-                new SleepAction(2),   // getStartSide(): 2 s at most
+                new SleepAction(4 + 3),   // shootAllBalls(): up to 4 s to lock on + get up to speed, 3 s feeding
                 toSecondSpot,
-                new SleepAction(5),   // the intake runs for 5 s
-                new SleepAction(2),   // getSecondSide(): 2 s at most
-                new SleepAction(5),   // shootAllBalls(), only if the second side is UP
+                new SleepAction(5),       // the intake runs for 5 s
+                new SleepAction(2),       // getSecondSide(): 2 s at most
+                new SleepAction(4 + 3),   // shootAllBalls() again, only if the second side is UP
                 toThirdSpot));
 
         // Background: the BIOBUZZ field picture in MeepMeepTesting/src/main/resources/biobuzz-field.png.

@@ -392,6 +392,7 @@ works this way.
 | Paths consistently too short or too long | `inPerTick` (Step 3) or `kV` (Steps 4 and 7) |
 | Turns too far or not far enough | `trackWidthTicks` (Step 6) |
 | Step 9 ends far off, heading short of 180 | Check the three gains aren't 0 (Step 8). Then scale `trackWidthTicks` by 180 ÷ the heading it ends at (139 → ×1.3) |
+| The auto drives a completely different path than MeepMeep | 1) The robot was placed turned around: Road Runner's front is the **motorFront** end, which is the **back** when you drive in TeleOp. 2) It was moved or turned after INIT (the Pinpoint zeroes at INIT): the auto's Init screen warns about this. 3) The Pinpoint isn't `READY` (pod cable): the Init screen warns about this too |
 
 Still stuck? Take a photo of the Driver Hub screen and ask in the FTC Discord's Road Runner channel,
 with a link to this code.
