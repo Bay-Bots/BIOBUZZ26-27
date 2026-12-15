@@ -20,6 +20,7 @@ Dashboard graphs, on the Driver Hub. Official docs: https://rr.brott.dev/docs/v1
 | [`TeamCode/.../PinpointLocalizer.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/PinpointLocalizer.java) | Reads the Pinpoint. Pod positions and directions live here |
 | [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes, set up for the Pinpoint and our two pods only (`TuningOpModes.java` lists them in order) |
 | [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus the spin motor, intake and turret from OB TeleOp Consolidated |
+| [`TeamCode/.../opmodes/autonomous/RoadRunnerSplineAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerSplineAuto.java) | `RR Spline Auto`: two splines across the field, in field coordinates. Driving only |
 | [`MeepMeepTesting/`](MeepMeepTesting/src/main/java/com/example/meepmeeptesting/MeepMeepTesting.java) | Path previewer that runs on your laptop |
 | [`TeamCode/.../opmodes/coordinatePointsGet.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/coordinatePointsGet.java) | Push or drive the robot to a spot; the Driver Hub shows that spot in MeepMeep coordinates |
 
@@ -249,8 +250,9 @@ No **MeepMeep** in the menu? Use *File > Sync Project with Gradle Files*. Or ope
 and click the green ▶ next to `public static void main`.
 
 **Moving a path to the robot:** the code between `PATH START` and `PATH END` is identical in
-`MeepMeepTesting.java` and `RoadRunnerExampleAuto.java`, so copy it straight across. In MeepMeep,
-`spin` and `intake` are stand-ins that only take time.
+`MeepMeepTesting.java` and `RoadRunnerSplineAuto.java`, so copy it straight across. In MeepMeep,
+`spin` and `intake` are stand-ins that only take time, for paths that use them like
+`RoadRunnerExampleAuto.java`'s.
 
 **After tuning:** update `setConstraints(...)` in `MeepMeepTesting.java` with `maxWheelVel`,
 `maxProfileAccel`, `maxAngVel`, `maxAngAccel`, and the track width in inches
@@ -258,8 +260,9 @@ and click the green ▶ next to `public static void main`.
 
 The background is the BIOBUZZ field picture in `MeepMeepTesting/src/main/resources/biobuzz-field.png`.
 MeepMeep stretches it over the whole field: (0, 0) is the center and the walls are at -72 and +72 inches.
-To use a different picture, replace that file with another square picture of the whole field. The
-example path is start-relative, so it starts in the middle of the field.
+To use a different picture, replace that file with another square picture of the whole field.
+MeepMeep shows `RR Spline Auto`'s path, which uses field coordinates. The example auto's path is
+start-relative instead: to preview it, paste it in and set `START_POSE` to `(0, 0, 0)`.
 
 ### Get coordinates from the real robot: `coordinatePointsGet`
 
@@ -280,11 +283,13 @@ Pinpoint. Use it to find the points for a path (shooting spot, pickup, park) wit
 5. Type the points into the path in `MeepMeepTesting.java`, check it in MeepMeep, then copy the path to
    the auto as usual.
 
-The numbers count from `START_POSE` at the top of `coordinatePointsGet.java`. It's `(0, 0, 0)` like the
-example, so (0, 0) is where the robot was at INIT and +x is the way it faced. **Keep `START_POSE` the
-same in `coordinatePointsGet.java`, `MeepMeepTesting.java` and your auto**, or the points end up in the
-wrong place. If the robot gets lifted or knocked around, put it back on the start spot and run it
-again. If the screen says the Pinpoint isn't `READY`, the numbers stop updating: check the pod cables.
+The numbers count from `START_POSE` at the top of `coordinatePointsGet.java`. It's `RR Spline Auto`'s
+start spot, `(62.3, -11.6, 0)`, so start the robot there, facing +x, and the numbers are field
+coordinates. (With `(0, 0, 0)`, (0, 0) would be wherever the robot was at INIT and +x the way it faced.)
+**Keep `START_POSE` the same in `coordinatePointsGet.java`, `MeepMeepTesting.java` and your auto**, or
+the points end up in the wrong place. If the robot gets lifted or knocked around, put it back on the
+start spot and run it again. If the screen says the Pinpoint isn't `READY`, the numbers stop updating:
+check the pod cables.
 
 ---
 
@@ -359,7 +364,7 @@ The example uses `(0, 0, 0)` = "wherever the robot starts". For real autos, meas
 **field center**: the field runs from -72 to +72 inches on each axis, and tiles are 24 inches. Check the
 game manual for which way +x and +y point this season. Set `START_POSE` to where you place the robot
 (same value in MeepMeep, the auto and `coordinatePointsGet`), and every path then shares one map of the
-field. `coordinatePointsGet` then shows field coordinates too.
+field. `coordinatePointsGet` then shows field coordinates too. `RR Spline Auto` works this way.
 
 ---
 
