@@ -137,8 +137,8 @@ public class MeepMeepTesting {
     // They have the same names as the real SpinMotor and Intake in RoadRunnerExampleAuto.
 
     static class SpinMotor {
-        Action start(double rpm)  { return new SleepAction(0); }    // instant on the robot
-        Action waitUntilAtSpeed() { return new SleepAction(0.25); } // usually up to speed by then (2 s at most)
+        Action start()            { return new SleepAction(0); }    // instant on the robot
+        Action waitUntilAtSpeed() { return new SleepAction(0.25); } // up to speed and locked on (2 s at most)
         Action stop()             { return new SleepAction(0); }
     }
 

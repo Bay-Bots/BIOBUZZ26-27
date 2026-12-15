@@ -41,7 +41,7 @@ names our other op modes already use:
 |---|---|
 | Drive motors | `motorFrontLeft`, `motorFrontRight`, `motorBackLeft`, `motorBackRight` |
 | Pinpoint (I2C bus, type **goBILDA® Pinpoint Odometry Computer**) | `pinpoint` |
-| Example auto only: spin motor, intake motors, turret servo | `spinMotor`, `intakeLeft`, `intakeRight`, `camServo` (the same as OB TeleOp Consolidated) |
+| Autos: spin motor, intake motors, turret servo, Limelight, light | `spinMotor`, `intakeLeft`, `intakeRight`, `camServo`, `limelight`, `rgbLight` (optional), the same as OB TeleOp Consolidated |
 
 ### Hardware checklist
 
@@ -225,8 +225,9 @@ screen shows where it thinks it ended. If both match, tuning is done.
 
 This one is in the **Autonomous** list. Clear about 5 ft in front of the robot and 4 ft to its left. It
 drives, launches, picks up with the intake, launches again, and parks with a curve. It uses only what OB
-TeleOp Consolidated uses: to launch, it gets the spin motor up to speed and then runs the intake to feed
-it, like pressing LT and then holding RT. It launches anything that's loaded, so run it empty or aimed
+TeleOp Consolidated uses. From START to the end, the turret aims at the tags and the spin motor picks its
+speed from the tag distance, like the TeleOp. To launch, it waits until the spin motor is up to speed and
+the turret is locked on, then runs the intake to feed it, like pressing LT and then holding RT. It launches anything that's loaded, so run it empty or aimed
 somewhere safe. Telemetry shows where it thinks it ended. Check that with a tape measure.
 
 **After any big robot change** (weight added or removed, new motors or wheels, pods moved), redo the
@@ -306,7 +307,7 @@ The pattern (see `RoadRunnerExampleAuto.java` for the full version):
 MecanumDrive drive = new MecanumDrive(hardwareMap, START_POSE);
 
 Action path = drive.actionBuilder(START_POSE)   // build BEFORE waitForStart()
-        .afterTime(0, spin.start(2500))         // spin motor on, keep driving
+        .afterTime(0, spin.start())             // spin motor on, keep driving
         .lineToX(24)
         .stopAndAdd(spin.waitUntilAtSpeed())
         .stopAndAdd(intake.feed())               // launch: the intake feeds the spin motor

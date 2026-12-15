@@ -200,7 +200,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         // Done. The turret keeps aiming until the end of the auto, like in the TeleOp.
         step = "Done";
         while (opModeIsActive()) {
-            aim.update();
+            aimUpdate();
             showStatus();
         }
         setIntakePower(0.0);
@@ -219,7 +219,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         aim.spinOn();
         boolean feeding = false;
         while (opModeIsActive() && timer.seconds() < SHOOT_TIME_SEC) {
-            aim.update();
+            aimUpdate();
             if (!feeding && ((aim.spinAtSpeed() && aim.isLocked()) || timer.seconds() >= MAX_WAIT_BEFORE_FEEDING_SEC)) {
                 setIntakePower(INTAKE_POWER);
                 feeding = true;
@@ -236,7 +236,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         ElapsedTime timer = new ElapsedTime();
         setIntakePower(INTAKE_POWER);
         while (opModeIsActive() && timer.seconds() < seconds) {
-            aim.update();
+            aimUpdate();
             showStatus();
         }
         setIntakePower(0.0);
@@ -249,7 +249,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         Actions.runBlocking(new Action() {
             @Override
             public boolean run(@NonNull TelemetryPacket packet) {
-                aim.update();
+                aimUpdate();
                 showStatus();
                 return path.run(packet);
             }
@@ -286,15 +286,29 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
      */
     private boolean seesTag(String name, int firstTag, int lastTag) {
         step = name + ": looking for tags " + firstTag + "-" + lastTag;
+        // The turret searches for this row only. Otherwise, locked on the other row, it would never turn
+        // to look for this one.
+        aim.lookOnlyFor(firstTag, lastTag);
         ElapsedTime timer = new ElapsedTime();
-        while (opModeIsActive() && timer.seconds() < LOOK_TIME_SEC) {
-            aim.update();
+        boolean seen = false;
+        while (opModeIsActive() && timer.seconds() < LOOK_TIME_SEC && !seen) {
+            aimUpdate();
             for (int id : aim.tagIdsInView()) {
-                if (id >= firstTag && id <= lastTag) return true;
+                if (id >= firstTag && id <= lastTag) seen = true;
             }
             showStatus();
         }
-        return false;
+        aim.lookForAnyTag();
+        return seen;
+    }
+
+    /**
+     * The turret and spin motor, like the TeleOp, on every loop. Reads the Pinpoint first, so the turret
+     * can turn back by however much the robot turned (see TagLockAndAutoRpm.update(heading)).
+     */
+    private void aimUpdate() {
+        drive.updatePoseEstimate();
+        aim.update(drive.localizer.getPose().heading.toDouble());
     }
 
     /** Both intake motors always get the same power. */

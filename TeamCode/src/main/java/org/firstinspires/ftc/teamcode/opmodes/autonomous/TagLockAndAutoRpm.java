@@ -190,6 +190,8 @@ public class TagLockAndAutoRpm {
 
     private final ElapsedTime loopTimer = new ElapsedTime();
     private final ElapsedTime sinceTagSeen = new ElapsedTime();
+    private int onlyFirstTag = NO_TAG, onlyLastTag = NO_TAG; // lookOnlyFor(): the only tags wanted
+    private double lastHeadingRad = Double.NaN;       // robot heading on the last update(heading)
     private boolean started = false;                  // false until the first update()
     private double onTargetSec = 0;
 
@@ -265,7 +267,29 @@ public class TagLockAndAutoRpm {
         tagsInView = limelightHasData ? result.getFiducialResults() : null;
     }
 
-    /** One pass of the TeleOp's loop for PART A and PART B. Call it on every loop from START on. */
+    /**
+     * One pass of the TeleOp's loop for PART A and PART B, for an auto: call it on every loop from START on,
+     * with the robot's heading from Road Runner (radians).
+     *
+     * The robot turns much faster in an auto (up to 180 degrees a second) than a driver turns it, too fast
+     * for the camera alone to follow: the tag left the view and the turret searched or swung the wrong
+     * way. So first, the turret turns back by however much the robot turned since the last loop, which
+     * keeps it pointing the same way on the field. Then the TeleOp's tag lock corrects what's left.
+     */
+    public void update(double robotHeadingRad) {
+        if (!Double.isNaN(lastHeadingRad)) {
+            double turnedLeftDeg = Math.toDegrees(Math.atan2(Math.sin(robotHeadingRad - lastHeadingRad),
+                    Math.cos(robotHeadingRad - lastHeadingRad)));
+            // The robot turned left, so the turret turns right by the same amount (and the other way round)
+            double positionChange = turnedLeftDeg / SERVO_RANGE_DEG;
+            if (!HIGHER_POSITION_TURNS_RIGHT) positionChange = -positionChange;
+            servoPosition = Range.clip(servoPosition + positionChange, SERVO_MIN_POS, SERVO_MAX_POS);
+        }
+        lastHeadingRad = robotHeadingRad;
+        update();
+    }
+
+    /** One pass of the TeleOp's loop for PART A and PART B, without making up for the robot turning. */
     public void update() {
         if (!started) {
             started = true;
@@ -287,6 +311,25 @@ public class TagLockAndAutoRpm {
 
         // PART B: Motor speed from tag distance
         updateMotor();
+    }
+
+    /**
+     * Makes the turret look for and lock onto only tags firstTag to lastTag (one row), for an auto that
+     * needs to know whether that row is in view. If it's locked on the other row, it lets go and searches
+     * again. lookForAnyTag() goes back to the TeleOp's way (either row).
+     */
+    public void lookOnlyFor(int firstTag, int lastTag) {
+        onlyFirstTag = firstTag;
+        onlyLastTag = lastTag;
+        if (section != Section.SEARCH && (followedTagId < firstTag || followedTagId > lastTag)) {
+            goBackToSearch();
+        }
+    }
+
+    /** Back to the TeleOp's way: lock onto either row. */
+    public void lookForAnyTag() {
+        onlyFirstTag = NO_TAG;
+        onlyLastTag = NO_TAG;
     }
 
     /** Starts the spin motor, like LT. Its speed comes from the table from the next update() on. */
@@ -481,6 +524,7 @@ public class TagLockAndAutoRpm {
         for (int targetId : TARGET_TAG_IDS) {
             if (tagId == targetId) isTarget = true;
         }
+        if (onlyFirstTag != NO_TAG && (tagId < onlyFirstTag || tagId > onlyLastTag)) return false;
         return isTarget && (section == Section.SEARCH || inSameRow(tagId, followedTagId));
     }
 
