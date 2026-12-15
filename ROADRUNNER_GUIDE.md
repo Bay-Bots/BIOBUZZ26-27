@@ -20,7 +20,7 @@ Dashboard graphs, on the Driver Hub. Official docs: https://rr.brott.dev/docs/v1
 | [`TeamCode/.../PinpointLocalizer.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/PinpointLocalizer.java) | Reads the Pinpoint. Pod positions and directions live here |
 | [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes, set up for the Pinpoint and our two pods only (`TuningOpModes.java` lists them in order) |
 | [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus the spin motor, intake and turret from OB TeleOp Consolidated |
-| [`TeamCode/.../opmodes/autonomous/RoadRunnerSplineAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerSplineAuto.java) | `RR Spline Auto`: two splines across the field, in field coordinates. Driving only |
+| [`TeamCode/.../opmodes/autonomous/RoadRunnerSplineAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerSplineAuto.java) | `RR Spline Auto`: splines across the field and under the center structure, in field coordinates. Driving only |
 | [`MeepMeepTesting/`](MeepMeepTesting/src/main/java/com/example/meepmeeptesting/MeepMeepTesting.java) | Path previewer that runs on your laptop |
 | [`TeamCode/.../opmodes/coordinatePointsGet.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/coordinatePointsGet.java) | Push or drive the robot to a spot; the Driver Hub shows that spot in MeepMeep coordinates |
 
@@ -324,6 +324,7 @@ Actions.runBlocking(path);
 | `.lineToX(x)` / `.lineToY(y)` | Keep going in the direction it's already moving until x (or y) is reached |
 | `.splineTo(new Vector2d(x, y), dir)` | Smooth curve to the point, facing the way it drives, arriving moving in direction `dir` |
 | `.splineToLinearHeading(new Pose2d(x, y, heading), dir)` | Smooth curve, turning to `heading` |
+| `.splineToSplineHeading(new Pose2d(x, y, heading), dir)` | Same, but it starts and stops turning smoothly, so the robot can keep moving into the next spline |
 | `.splineToConstantHeading(new Vector2d(x, y), dir)` | Smooth curve without turning (mecanum only) |
 | `.turn(Math.toRadians(90))` / `.turnTo(heading)` | Turn in place (by an amount / to a heading) |
 | `.setTangent(dir)` | Which direction to start moving for the next curve |

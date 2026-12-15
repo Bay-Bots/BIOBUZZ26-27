@@ -68,16 +68,21 @@ public class MeepMeepTesting {
 
         // ============================== PATH START ==============================
         Action path = drive.actionBuilder(START_POSE)
-                // 1) Leave the wall: start moving toward -x (180), away from the wall the robot faces.
-                .setTangent(Math.toRadians(180))
-                // 2) Spline to (-53.7, -23), turning from heading 0 to -180 on the way. -180 turns it
-                //    clockwise (right); 180 would turn it counter-clockwise. It gets there moving toward
-                //    -x (the last 180) and stops.
-                .splineToLinearHeading(new Pose2d(-53.7, -23, Math.toRadians(-180)), Math.toRadians(180))
-                // 3) Start the next spline moving down and to the right (-45), away from the -x wall it now
-                //    faces. Keeping 180 here would swing it toward that wall.
+                // 1) Leave the wall moving down and to the left (-120): away from the wall the robot faces,
+                //    and toward the gap under the center structure.
+                .setTangent(Math.toRadians(-120))
+                // 2) Go under the center structure, through (0, -50), moving toward -x (the last 180). The
+                //    robot faces -90 there, so it turns clockwise (right) the whole way from 0 to -180; 90
+                //    would turn it the other way. It keeps moving into the next spline.
+                .splineToSplineHeading(new Pose2d(0, -50, Math.toRadians(-90)), Math.toRadians(180))
+                // 3) Come up to (-53.7, -23), facing -180, arriving moving up and to the left (120). It stops
+                //    there.
+                .splineToSplineHeading(new Pose2d(-53.7, -23, Math.toRadians(-180)), Math.toRadians(120))
+                // 4) Start the next spline moving down and to the right (-45). Without this line, the robot
+                //    wouldn't stop at (-53.7, -23): it would keep going up and to the left, almost into the
+                //    wall element there.
                 .setTangent(Math.toRadians(-45))
-                // 4) Spline to (-47.1, -57.6), turning counter-clockwise from -180 to -90 on the way. It gets
+                // 5) Spline to (-47.1, -57.6), turning counter-clockwise from -180 to -90 on the way. It gets
                 //    there moving toward -y (the last -90), front first.
                 .splineToLinearHeading(new Pose2d(-47.1, -57.6, Math.toRadians(-90)), Math.toRadians(-90))
                 .build();
