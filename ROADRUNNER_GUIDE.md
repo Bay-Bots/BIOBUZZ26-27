@@ -19,7 +19,7 @@ Dashboard graphs, on the Driver Hub. Official docs: https://rr.brott.dev/docs/v1
 | [`TeamCode/.../MecanumDrive.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/MecanumDrive.java) | Drive code and most tuning numbers (`Params` at the top) |
 | [`TeamCode/.../PinpointLocalizer.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/PinpointLocalizer.java) | Reads the Pinpoint. Pod positions and directions live here |
 | [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes, set up for the Pinpoint and our two pods only (`TuningOpModes.java` lists them in order) |
-| [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus our shooter and intake |
+| [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus the spin motor, intake and turret from OB TeleOp Consolidated |
 | [`MeepMeepTesting/`](MeepMeepTesting/src/main/java/com/example/meepmeeptesting/MeepMeepTesting.java) | Path previewer that runs on your laptop |
 
 We use the official Road Runner 1.0 libraries: `road-runner-ftc 0.1.25`, `core`/`actions 1.0.1`, and
@@ -38,6 +38,7 @@ names our other op modes already use:
 |---|---|
 | Drive motors | `motorFrontLeft`, `motorFrontRight`, `motorBackLeft`, `motorBackRight` |
 | Pinpoint (I2C bus, type **goBILDA® Pinpoint Odometry Computer**) | `pinpoint` |
+| Example auto only: spin motor, intake motors, turret servo | `spinMotor`, `intakeLeft`, `intakeRight`, `camServo` (the same as OB TeleOp Consolidated) |
 
 ### Hardware checklist
 
@@ -52,9 +53,10 @@ names our other op modes already use:
 **Road Runner's front is the end with `motorFrontLeft` and `motorFrontRight`.** Every Road Runner
 "forward", path, and +x uses that end.
 
-Our TeleOp (`RobotStructure`) drives with the *other* end as forward. That's OK, the two don't have to
-match. Just remember that in the Road Runner test op modes, pushing the stick forward drives toward the
-`motorFront` end. If you'd rather make Road Runner's front match TeleOp, do
+Our TeleOps (OB TeleOp Consolidated, and `RobotStructure`, which it copies) drive with the *other* end
+as forward. That's OK, the two don't have to match. Just remember that in the Road Runner test op modes,
+pushing the stick forward drives toward the `motorFront` end, and that "forward" in a Road Runner path is
+the TeleOp's back. If you'd rather make Road Runner's front match TeleOp, do
 [Flip Road Runner's front](#flip-road-runners-front-optional) **before** tuning.
 
 ---
@@ -219,8 +221,10 @@ screen shows where it thinks it ended. If both match, tuning is done.
 ### Step 10: `RR Example Auto`
 
 This one is in the **Autonomous** list. Clear about 5 ft in front of the robot and 4 ft to its left. It
-drives, shoots, picks up with the intake, shoots again, and parks with a curve. Telemetry shows where it
-thinks it ended. Check that with a tape measure.
+drives, launches, picks up with the intake, launches again, and parks with a curve. It uses only what OB
+TeleOp Consolidated uses: to launch, it gets the spin motor up to speed and then runs the intake to feed
+it, like pressing LT and then holding RT. It launches anything that's loaded, so run it empty or aimed
+somewhere safe. Telemetry shows where it thinks it ended. Check that with a tape measure.
 
 **After any big robot change** (weight added or removed, new motors or wheels, pods moved), redo the
 steps the change affects.
@@ -245,7 +249,7 @@ and click the green ▶ next to `public static void main`.
 
 **Moving a path to the robot:** the code between `PATH START` and `PATH END` is identical in
 `MeepMeepTesting.java` and `RoadRunnerExampleAuto.java`, so copy it straight across. In MeepMeep,
-`shooter` and `intake` are stand-ins that only take time.
+`spin` and `intake` are stand-ins that only take time.
 
 **After tuning:** update `setConstraints(...)` in `MeepMeepTesting.java` with `maxWheelVel`,
 `maxProfileAccel`, `maxAngVel`, `maxAngAccel`, and the track width in inches
@@ -269,8 +273,10 @@ The pattern (see `RoadRunnerExampleAuto.java` for the full version):
 MecanumDrive drive = new MecanumDrive(hardwareMap, START_POSE);
 
 Action path = drive.actionBuilder(START_POSE)   // build BEFORE waitForStart()
+        .afterTime(0, spin.start(2500))         // spin motor on, keep driving
         .lineToX(24)
-        .stopAndAdd(shooter.shoot())
+        .stopAndAdd(spin.waitUntilAtSpeed())
+        .stopAndAdd(intake.feed())               // launch: the intake feeds the spin motor
         .strafeTo(new Vector2d(24, 24))
         .build();
 
