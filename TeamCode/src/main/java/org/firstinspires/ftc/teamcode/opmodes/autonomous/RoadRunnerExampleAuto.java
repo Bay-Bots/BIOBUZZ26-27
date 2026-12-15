@@ -45,7 +45,7 @@ import org.firstinspires.ftc.teamcode.MecanumDrive;
 @Autonomous(name = "RR Example Auto", group = "Road Runner")
 public class RoadRunnerExampleAuto extends LinearOpMode {
 
-    // Where the robot starts. Keep this the same as START_POSE in MeepMeepTesting.
+    // Where the robot starts. Keep this the same as START_POSE in MeepMeepTesting and coordinatePointsGet.
     // (0, 0, 0) = "wherever the robot is, facing forward". See the guide for field coordinates.
     public static final Pose2d START_POSE = new Pose2d(0, 0, Math.toRadians(0));
 

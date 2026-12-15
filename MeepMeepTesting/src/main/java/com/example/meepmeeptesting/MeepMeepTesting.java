@@ -24,6 +24,8 @@ import javax.imageio.ImageIO;
  *      and click the green Run arrow. A window opens and the robot drives the path on a loop.
  *        - Drag the bar at the bottom of the window to scrub through the path.
  *        - Hover over the field and press C to copy that spot's "x, y" (in inches) to the clipboard.
+ *        - To get a spot's coordinates from the real robot, run coordinatePointsGet on the robot and
+ *          push or drive the robot there.
  *   2. Change the path below, run it again, repeat until it looks right.
  *   3. Copy everything between "PATH START" and "PATH END" into the same spot in
  *      TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java
@@ -39,7 +41,7 @@ import javax.imageio.ImageIO;
  */
 public class MeepMeepTesting {
 
-    // Where the robot starts. Keep this the same as START_POSE in RoadRunnerExampleAuto.
+    // Where the robot starts. Keep this the same as START_POSE in RoadRunnerExampleAuto and coordinatePointsGet.
     public static final Pose2d START_POSE = new Pose2d(0, 0, Math.toRadians(0));
 
     public static void main(String[] args) {

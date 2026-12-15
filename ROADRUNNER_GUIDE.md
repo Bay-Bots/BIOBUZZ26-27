@@ -21,6 +21,7 @@ Dashboard graphs, on the Driver Hub. Official docs: https://rr.brott.dev/docs/v1
 | [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes, set up for the Pinpoint and our two pods only (`TuningOpModes.java` lists them in order) |
 | [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus our shooter and intake |
 | [`MeepMeepTesting/`](MeepMeepTesting/src/main/java/com/example/meepmeeptesting/MeepMeepTesting.java) | Path previewer that runs on your laptop |
+| [`TeamCode/.../opmodes/coordinatePointsGet.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/coordinatePointsGet.java) | Push or drive the robot to a spot; the Driver Hub shows that spot in MeepMeep coordinates |
 
 We use the official Road Runner 1.0 libraries: `road-runner-ftc 0.1.25`, `core`/`actions 1.0.1`, and
 FTC Dashboard `0.4.16` (see `TeamCode/build.gradle`).
@@ -256,6 +257,31 @@ MeepMeep stretches it over the whole field: (0, 0) is the center and the walls a
 To use a different picture, replace that file with another square picture of the whole field. The
 example path is start-relative, so it starts in the middle of the field.
 
+### Get coordinates from the real robot: `coordinatePointsGet`
+
+Move the robot to a spot and the Driver Hub shows that spot in MeepMeep coordinates, measured by the
+Pinpoint. Use it to find the points for a path (shooting spot, pickup, park) without a tape measure.
+
+1. Put the robot on its start spot, facing the way it starts in MeepMeep.
+2. Run **coordinatePointsGet** (TeleOp list, group `Road Runner`). Keep the robot still when you press
+   INIT, then press START.
+3. Move the robot to a spot you want, either way:
+   - **Push it by hand.** The wheels roll freely, like in step 3. Don't lift it: the pods only count
+     while they touch the floor.
+   - **Drive it with gamepad 1**, at half speed: left stick drives, right stick turns. Like in `2b`,
+     stick forward drives toward the `motorFront` end, the opposite of TeleOp.
+4. The screen shows `x`, `y` and `heading`, and the same spot as code, ready for a path:
+   `new Vector2d(24.0, 12.0)` and `new Pose2d(24.0, 12.0, Math.toRadians(90.0))`.
+   **A** (✕) saves the spot to a numbered list on the screen; **B** (○) deletes the last one.
+5. Type the points into the path in `MeepMeepTesting.java`, check it in MeepMeep, then copy the path to
+   the auto as usual.
+
+The numbers count from `START_POSE` at the top of `coordinatePointsGet.java`. It's `(0, 0, 0)` like the
+example, so (0, 0) is where the robot was at INIT and +x is the way it faced. **Keep `START_POSE` the
+same in `coordinatePointsGet.java`, `MeepMeepTesting.java` and your auto**, or the points end up in the
+wrong place. If the robot gets lifted or knocked around, put it back on the start spot and run it
+again. If the screen says the Pinpoint isn't `READY`, the numbers stop updating: check the pod cables.
+
 ---
 
 ## 4. Writing autos with Road Runner
@@ -326,7 +352,8 @@ following. `WaitUntilAtSpeed` in the example auto shows the right way.
 The example uses `(0, 0, 0)` = "wherever the robot starts". For real autos, measure everything from the
 **field center**: the field runs from -72 to +72 inches on each axis, and tiles are 24 inches. Check the
 game manual for which way +x and +y point this season. Set `START_POSE` to where you place the robot
-(same value in MeepMeep and the auto), and every path then shares one map of the field.
+(same value in MeepMeep, the auto and `coordinatePointsGet`), and every path then shares one map of the
+field. `coordinatePointsGet` then shows field coordinates too.
 
 ---
 
