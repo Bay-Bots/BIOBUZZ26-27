@@ -17,6 +17,7 @@ import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 import org.firstinspires.ftc.robotcore.external.navigation.Position;
+import org.firstinspires.ftc.teamcode.opmodes.Flippers.Flip;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -30,7 +31,9 @@ import java.util.List;
  * BUTTONS (gamepad1)
  *   Left stick            drive and strafe
  *   Right stick           turn
- *   X (hold)              fast mode
+ *   B (hold)              fast mode (it was on X: X is emptyFlower now)
+ *   X (press)             emptyFlower: flippers down, back up, slam into the flower, run the intake,
+ *                         flippers back up. Press X again to stop it early. See EMPTY FLOWER below.
  *   Right trigger (RT)    hold: run the intake
  *   Right bumper (RB)     hold: run the intake backwards (wins if RT is held too)
  *   Left trigger (LT)     press: start the motor spin
@@ -38,10 +41,10 @@ import java.util.List;
  *   The camera turret needs no buttons: it finds the tags and aims at them by itself.
  *
  * DRIVE - the drive from "OB TeleOp + Shooter (Velocity)", copied here unchanged: RobotStructure's
- *   motor setup and driveFromGamepad(), and the X fast mode from that TeleOp's loop. The only
- *   thing left out is RobotStructure looking up the trap servos ("servoTrapLeft" and
- *   "servoTrapRight"), which this TeleOp does not use. Because it is a copy, changing
- *   RobotStructure later does not change this TeleOp.
+ *   motor setup and driveFromGamepad(), and the fast mode from that TeleOp's loop (held on B here,
+ *   because X runs emptyFlower). The only thing left out is RobotStructure looking up the trap
+ *   servos ("servoTrapLeft" and "servoTrapRight"), which this TeleOp does not use. Because it is a
+ *   copy, changing RobotStructure later does not change this TeleOp.
  *
  * PART A - LIMELIGHT TAG LOCK - from "Limelight Tag Lock + Auto RPM" (LimelightTagLockAutoRpm
  *   explains how it works and how to tune it), with two additions:
@@ -62,6 +65,19 @@ import java.util.List;
  *
  * INTAKE - two motors that always get the same power: RT runs them, RB runs them backwards.
  *
+ * EMPTY FLOWER (X) - the auto's emptyFlower(), on a button. It pushes the same way as the auto: into
+ *   the flower with the end that faces it in the auto (the motorFront end), which is the robot's
+ *   BACK in this TeleOp. So back up to the flower, let go of the sticks, and press X:
+ *     1. Both flippers go DOWN.
+ *     2. It moves a little away from the flower (TeleOp forward) for BACK_UP_SEC.
+ *     3. It slams backward into the flower at SLAM_POWER (full) for SLAM_SEC.
+ *     4. The sticks drive again, and the intake runs for FLOWER_INTAKE_SEC (RB still runs it
+ *        backwards).
+ *     5. Both flippers go back UP.
+ *   It drives by itself only in steps 2 and 3 (under a second). Press X again at any step to stop:
+ *   the flippers go UP and the intake goes back to RT and RB. The turret and the motor spin keep
+ *   going the whole time. The flipper positions are in Flippers.java, shared with the auto.
+ *
  * Robot Configuration:
  *   - Drive motors                                 "motorFrontRight", "motorFrontLeft",
  *                                                  "motorBackRight", "motorBackLeft"
@@ -70,9 +86,12 @@ import java.util.List;
  *   - goBILDA 6000 RPM motor (the motor spin)      "spinMotor"
  *   - goBILDA RGB Indicator Light (optional)       "rgbLight"
  *   - The two intake motors                        "intakeLeft", "intakeRight"
+ *   - The two flipper servos (optional: X skips    "flipperLeft", "flipperRight"
+ *     any that are missing; see Flippers.java)
  *
  * Before the first run, check:
  *   - the intake motor directions (INTAKE_LEFT_DIRECTION and INTAKE_RIGHT_DIRECTION below)
+ *   - the flipper positions in Flippers.java (the auto uses the same ones), and BACK_UP_SEC below
  *   - the order of the tags in each row and the space between them (TAG_ROWS and TAG_SPACING_IN
  *     below). The Driver Station's "Row check" line measures both when two tags of a row are in view.
  */
@@ -91,13 +110,14 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private static final String INTAKE_RIGHT_NAME = "intakeRight";
 
     // =========================
-    // Buttons (the intake and motor spin buttons are read in intakeInHeld() and the methods
-    // after it, so that is the place to change them)
+    // Buttons (all of them except the sticks are read in intakeInHeld() and the methods after
+    // it, so that is the place to change them)
     // =========================
     // A trigger counts as pressed once it is pushed in past this far (0 = let go, 1 = all the way)
     private static final double TRIGGER_PRESSED = 0.5;
 
-    private static final String BUTTONS_TEXT = "RT intake | RB intake backwards | LT start spin | LB stop spin | X fast";
+    private static final String BUTTONS_TEXT = "RT intake | RB intake backwards | LT start spin | LB stop spin"
+            + " | X emptyFlower | B fast";
 
     // =========================
     // DRIVE (copied from RobotStructure, unchanged)
@@ -123,6 +143,19 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // the intake hums without turning: let go of RT right away and flip one of them.
     private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.FORWARD;
     private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.REVERSE;
+
+    // =========================
+    // EMPTY FLOWER (X) - the auto's emptyFlower(). The flipper settings are in Flippers.java,
+    // shared with the auto. The rest are the auto's numbers, except the back-up is timed here.
+    // =========================
+    private static final double BACK_UP_POWER = 0.4;       // drive power while backing up, as in the auto
+    // How long it backs up before the slam. The auto backs up 3 in, measured with the Pinpoint; this
+    // TeleOp has no Pinpoint, so it goes by time. 0.25 s at 0.4 power is roughly 3 in: tune it on the
+    // robot (higher = farther back = a harder slam).
+    private static final double BACK_UP_SEC = 0.25;
+    private static final double SLAM_POWER = 1.0;          // drive power for the slam (1 = full), as in the auto
+    private static final double SLAM_SEC = 0.5;            // how long the slam drives, as in the auto
+    private static final double FLOWER_INTAKE_SEC = 5.0;   // how long the intake runs after the slam, as in the auto
 
     // =========================
     // PART A: AprilTag
@@ -302,6 +335,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private DcMotorEx intakeLeft;
     private DcMotorEx intakeRight;
 
+    // EMPTY FLOWER
+    private Flippers flippers;                        // the two flipper servos (see Flippers.java)
+
     // PART A and PART B
     private Limelight3A limelight;
     private Servo camServo;
@@ -313,6 +349,15 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =========================
     private double driveSpeedMult = 0.8;              // the drive's speedMult on the last loop
     private double intakePower = 0.0;                 // the power the intake motors were last given
+
+    // =========================
+    // EMPTY FLOWER state
+    // =========================
+    private enum FlowerStep { OFF, BACKING_UP, SLAMMING, INTAKE }
+
+    private FlowerStep flowerStep = FlowerStep.OFF;
+    private final ElapsedTime flowerTimer = new ElapsedTime();   // time since the current step started
+    private boolean prevFlowerButton = false;
 
     // =========================
     // PART A state
@@ -386,6 +431,11 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         intakeRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         setIntakePower(0.0);
 
+        // EMPTY FLOWER. The flippers go UP here, like in the auto. If they aren't in the Robot
+        // Configuration, the TeleOp still runs, and X skips them.
+        flippers = new Flippers(hardwareMap);
+        flippers.setFlip(Flip.UP);
+
         // PART A and PART B (the same as Limelight Tag Lock + Auto RPM)
         limelight = hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME);
         camServo = hardwareMap.get(Servo.class, CAM_SERVO_NAME);
@@ -427,6 +477,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         telemetry.addData("Status", "Ready. Press Play to drive. LT starts the motor spin.");
         telemetry.addData("Light", lightText());
         telemetry.addData("Table", tableText());
+        if (!flippers.bothConfigured()) {
+            telemetry.addLine("!! \"flipperLeft\" and \"flipperRight\" must both be in the Robot");
+            telemetry.addLine("!! Configuration. X (emptyFlower) skips the missing ones.");
+        }
         telemetry.addLine(BUTTONS_TEXT);
         telemetry.update();
 
@@ -437,14 +491,19 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         // when Play was pressed.
         motorMode = MotorMode.STOPPED;
         prevSpinStart = spinStartHeld();
+        // The same for X: emptyFlower starts only on a new press after Play
+        prevFlowerButton = flowerButtonHeld();
 
         while (opModeIsActive()) {
             // Seconds since the last loop, so servo speeds do not depend on how fast the loop runs
             double dt = Math.min(loopTimer.seconds(), MAX_LOOP_SEC);
             loopTimer.reset();
 
-            // DRIVE
-            updateDrive();
+            // EMPTY FLOWER (X starts it, X again stops it)
+            updateEmptyFlower();
+
+            // DRIVE, except while emptyFlower drives by itself (backing up and slamming)
+            if (!flowerIsDriving()) updateDrive();
 
             // PART A: Limelight tag lock
             lookForTag();
@@ -461,7 +520,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             // PART B: Motor speed from tag distance (LT starts it, LB stops it)
             updateMotor();
 
-            // INTAKE (RT runs it, RB runs it backwards)
+            // INTAKE (RT runs it, RB runs it backwards, emptyFlower runs it after the slam)
             updateIntake();
 
             showTelemetry();
@@ -475,15 +534,18 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     }
 
     // =====================================================================================
-    // BUTTONS for the intake and the motor spin
+    // BUTTONS (all of them except the sticks)
     // =====================================================================================
     private boolean intakeInHeld()  { return gamepad1.right_trigger > TRIGGER_PRESSED; }  // RT
     private boolean intakeOutHeld() { return gamepad1.right_bumper; }                     // RB
     private boolean spinStartHeld() { return gamepad1.left_trigger > TRIGGER_PRESSED; }   // LT
     private boolean spinStopHeld()  { return gamepad1.left_bumper; }                      // LB
+    private boolean fastHeld()      { return gamepad1.b; }                                // B (hold)
+    private boolean flowerButtonHeld() { return gamepad1.x; }                             // X (press)
 
     // =====================================================================================
-    // DRIVE - copied from RobotStructure and OB TeleOp + Shooter, unchanged
+    // DRIVE - copied from RobotStructure and OB TeleOp + Shooter, unchanged except that fast mode
+    // is on B (X runs emptyFlower)
     // =====================================================================================
 
     /** RobotStructure.init(), without the trap servos. */
@@ -503,13 +565,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         motorBackRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
     }
 
-    /** The drive code from OB TeleOp + Shooter's loop(), unchanged: hold X for fast mode. */
+    /** The drive code from OB TeleOp + Shooter's loop(): hold B (X there) for fast mode. */
     private void updateDrive() {
         boolean squaredInputs = true;
         double speedMult = 0.8;
-        if (gamepad1.x) {
+        if (fastHeld()) {
             speedMult = 1.5;
-            if (!gamepad1.x) {
+            if (!fastHeld()) {
                 speedMult = 0.8;
             }
         } else {
@@ -603,12 +665,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     // =====================================================================================
     // INTAKE - RT runs it, RB runs it backwards. RB wins if both are held, so a stuck game piece
-    // can be pushed back out without letting go of RT first.
+    // can be pushed back out without letting go of RT first. emptyFlower (X) also runs it after
+    // the slam; RB still wins then.
     // =====================================================================================
     private void updateIntake() {
         if (intakeOutHeld()) {
             setIntakePower(-INTAKE_REVERSE_POWER);
-        } else if (intakeInHeld()) {
+        } else if (intakeInHeld() || flowerStep == FlowerStep.INTAKE) {
             setIntakePower(INTAKE_POWER);
         } else {
             setIntakePower(0.0);
@@ -620,6 +683,76 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         intakePower = power;
         intakeLeft.setPower(power);
         intakeRight.setPower(power);
+    }
+
+    // =====================================================================================
+    // EMPTY FLOWER (X) - the auto's emptyFlower(), run a little each loop so the TeleOp never
+    // stops: the turret keeps aiming and the motor spin keeps going.
+    //   X: flippers DOWN -> BACKING_UP (BACK_UP_SEC) -> SLAMMING (SLAM_SEC)
+    //      -> INTAKE (FLOWER_INTAKE_SEC, the sticks drive again) -> flippers UP -> OFF
+    //   X again at any step: flippers UP -> OFF
+    // =====================================================================================
+    private void updateEmptyFlower() {
+        // X starts it, or stops it if it is running. Only a new press counts, not holding X.
+        boolean button = flowerButtonHeld();
+        if (button && !prevFlowerButton) {
+            if (flowerStep == FlowerStep.OFF) {
+                flippers.setFlip(Flip.DOWN);
+                startFlowerStep(FlowerStep.BACKING_UP);
+            } else {
+                stopEmptyFlower();
+            }
+        }
+        prevFlowerButton = button;
+
+        // On to the next step once this one's time is up
+        double stepSec = flowerTimer.seconds();
+        if (flowerStep == FlowerStep.BACKING_UP && stepSec >= BACK_UP_SEC) {
+            startFlowerStep(FlowerStep.SLAMMING);
+        } else if (flowerStep == FlowerStep.SLAMMING && stepSec >= SLAM_SEC) {
+            startFlowerStep(FlowerStep.INTAKE);   // the sticks drive again from this loop on
+        } else if (flowerStep == FlowerStep.INTAKE && stepSec >= FLOWER_INTAKE_SEC) {
+            stopEmptyFlower();
+        }
+
+        // While it backs up and slams it drives by itself (the loop skips updateDrive()). TeleOp
+        // forward (+y) is the auto's back-up direction, away from the flower; backward is the slam.
+        if (flowerStep == FlowerStep.BACKING_UP) {
+            driveCartesian(0.0, BACK_UP_POWER, 0.0);
+        } else if (flowerStep == FlowerStep.SLAMMING) {
+            driveCartesian(0.0, -SLAM_POWER, 0.0);
+        }
+    }
+
+    /** True while emptyFlower drives the robot by itself (backing up and slamming). */
+    private boolean flowerIsDriving() {
+        return flowerStep == FlowerStep.BACKING_UP || flowerStep == FlowerStep.SLAMMING;
+    }
+
+    private void startFlowerStep(FlowerStep step) {
+        flowerStep = step;
+        flowerTimer.reset();
+    }
+
+    /** Ends emptyFlower: flippers UP, and the drive and the intake go back to the buttons. */
+    private void stopEmptyFlower() {
+        flowerStep = FlowerStep.OFF;
+        flippers.setFlip(Flip.UP);
+    }
+
+    /** What emptyFlower is doing, for the Driver Station. */
+    private String flowerText() {
+        String text;
+        switch (flowerStep) {
+            case BACKING_UP: text = "backing up (X stops it)"; break;
+            case SLAMMING:   text = "SLAMMING into the flower (X stops it)"; break;
+            case INTAKE:     text = String.format("intake, %.1f s left (X stops it)",
+                                     Math.max(0.0, FLOWER_INTAKE_SEC - flowerTimer.seconds())); break;
+            default:         text = "ready (press X)"; break;
+        }
+        text += ", flippers " + flippers.getFlip();
+        if (!flippers.bothConfigured()) text += " (!! a flipper is missing from the Robot Configuration)";
+        return text;
     }
 
     // =====================================================================================
@@ -1189,8 +1322,11 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =====================================================================================
     private void showTelemetry() {
         // DRIVE and INTAKE
-        telemetry.addData("Drive", driveSpeedMult > 1.0 ? "FAST (X held)" : "normal");
-        telemetry.addData("Intake", intakePower > 0.0 ? "IN (RT)" : intakePower < 0.0 ? "BACKWARDS (RB)" : "off");
+        telemetry.addData("Drive", flowerIsDriving() ? "emptyFlower is driving"
+                : driveSpeedMult > 1.0 ? "FAST (B held)" : "normal");
+        telemetry.addData("Intake", intakePower < 0.0 ? "BACKWARDS (RB)"
+                : intakePower > 0.0 ? (intakeInHeld() ? "IN (RT)" : "IN (emptyFlower)") : "off");
+        telemetry.addData("emptyFlower", flowerText());
 
         // PART A: Limelight
         telemetry.addLine();
