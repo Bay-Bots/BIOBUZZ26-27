@@ -99,12 +99,12 @@ public class MeepMeepTesting {
         // =============================== PATH END ===============================
 
         // The auto's steps between and around the two paths, with how long each takes. This shows the
-        // longest run (about 29 s): the second side is UP, and both shots wait the full 4 s for the
+        // longest run (about 30 s): the second side is UP, and both shots wait the full 4 s for the
         // turret to lock on and the spin motor to get up to speed.
         myBot.runAction(new SequentialAction(
                 new SleepAction(4 + 3),   // shootAllBalls(): up to 4 s to lock on + get up to speed, 3 s feeding
                 toSecondSpot,
-                new SleepAction(5),       // the intake runs for 5 s
+                new SleepAction(0.3 + 0.5 + 5), // emptyFlower(): flippers down, back up 3", slam forward, intake 5 s, flippers up (shown standing still)
                 new SleepAction(2),       // getSecondSide(): 2 s at most
                 new SleepAction(4 + 3),   // shootAllBalls() again, only if the second side is UP
                 toThirdSpot));

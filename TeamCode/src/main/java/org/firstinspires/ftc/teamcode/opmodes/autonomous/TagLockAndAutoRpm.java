@@ -37,6 +37,7 @@ import java.util.List;
  *   - The auto calls update() on every loop from START on. It reads the Limelight, aims the turret, sets
  *     the light and sets the spin motor's speed, like one pass of the TeleOp's loop.
  *   - No "Row check" on the Driver Hub. Use the TeleOp for that.
+ *   - setFixedRpm() makes the spin motor always run at one speed instead of the table's.
  *
  * Robot Configuration (the same names as the TeleOp): Limelight 3A "limelight", turret servo "camServo",
  * goBILDA 6000 RPM motor "spinMotor", and the optional RGB light "rgbLight".
@@ -69,6 +70,13 @@ public class TagLockAndAutoRpm {
 
     // Distance between the centers of two neighboring tags in a row, in inches. PLACEHOLDER.
     private static final double TAG_SPACING_IN = 6.0;
+
+    // How far the END tags of a row (30, 33, 34, 37) are from the middle of the row, center to center,
+    // in inches (same as the TeleOp). The official BIOBUZZ field (the FTC SDK's tag library) puts them
+    // 6.5 in from the middle. With 1.5 * TAG_SPACING_IN (9 in), the turret aimed about 2.5 in past the
+    // middle whenever it followed an end tag. Raise it if the aim on an end tag stops short of the
+    // middle, lower it if it goes past.
+    private static final double END_TAG_TO_MIDDLE_IN = 6.5;
 
     // Which way the Limelight's 3D data counts sideways (see the TeleOp)
     private static final boolean TAG_X_POINTS_RIGHT = true;
@@ -205,10 +213,11 @@ public class TagLockAndAutoRpm {
     // =========================
     // PART B state
     // =========================
-    private enum MotorMode { WAITING_FOR_TAG, AUTO, HOLDING, STOPPED }
+    private enum MotorMode { WAITING_FOR_TAG, AUTO, HOLDING, FIXED, STOPPED }
 
     private MotorMode motorMode = MotorMode.STOPPED;
     private double targetRpm = DEFAULT_RPM;
+    private double fixedRpm = 0.0;   // more than 0: setFixedRpm() was called, so always spin at this speed
 
     private boolean haveDistance = false;
     private double smoothedDistanceIn = 0.0;
@@ -337,6 +346,15 @@ public class TagLockAndAutoRpm {
         if (motorMode == MotorMode.STOPPED) motorMode = MotorMode.WAITING_FOR_TAG;
     }
 
+    /**
+     * From now on the spin motor always runs at this speed while it's on, instead of the speed from the
+     * DISTANCE -> RPM table. The distance is still measured and shown. Only autos that call this are
+     * changed: the TeleOp and the other autos keep using the table.
+     */
+    public void setFixedRpm(double rpm) {
+        fixedRpm = rpm;
+    }
+
     /** Stops the spin motor, like LB. It coasts down. */
     public void spinOff() {
         motorMode = MotorMode.STOPPED;
@@ -396,6 +414,7 @@ public class TagLockAndAutoRpm {
             case WAITING_FOR_TAG: telemetry.addData("Spin motor", "DEFAULT %.0f RPM until a tag is seen", DEFAULT_RPM); break;
             case AUTO:            telemetry.addData("Spin motor", "AUTO from distance"); break;
             case HOLDING:         telemetry.addData("Spin motor", "HOLDING the speed for the last distance measured"); break;
+            case FIXED:           telemetry.addData("Spin motor", "FIXED %.0f RPM (set by the auto)", fixedRpm); break;
             case STOPPED:         telemetry.addData("Spin motor", "STOPPED"); break;
         }
         telemetry.addData("Spin RPM", "%.0f (target %.0f)", actualRpm(),
@@ -415,7 +434,11 @@ public class TagLockAndAutoRpm {
         measureDistance();
 
         if (motorMode != MotorMode.STOPPED) {
-            if (haveDistance) {
+            if (fixedRpm > 0.0) {
+                // setFixedRpm(): the same speed whatever the distance
+                targetRpm = Range.clip(fixedRpm, 0.0, MAX_RPM);
+                motorMode = MotorMode.FIXED;
+            } else if (haveDistance) {
                 // Speed from the table. With no distance this loop (tag out of view), this is the
                 // speed for the last distance measured, so the motor keeps its speed.
                 targetRpm = Range.clip(table.rpmFor(smoothedDistanceIn), 0.0, MAX_RPM);
@@ -642,7 +665,11 @@ public class TagLockAndAutoRpm {
     private static double inchesToRowMiddle(int tagId) {
         int[] row = rowOf(tagId);
         if (row == null) return 0.0;
-        return ((row.length - 1) / 2.0 - placeInRow(row, tagId)) * TAG_SPACING_IN;
+        int place = placeInRow(row, tagId);
+        double toMiddle = ((row.length - 1) / 2.0 - place) * TAG_SPACING_IN;
+        // The end tags: END_TAG_TO_MIDDLE_IN, toward the middle
+        if (place == 0 || place == row.length - 1) toMiddle = Math.signum(toMiddle) * END_TAG_TO_MIDDLE_IN;
+        return toMiddle;
     }
 
     private static int[] rowOf(int tagId) {

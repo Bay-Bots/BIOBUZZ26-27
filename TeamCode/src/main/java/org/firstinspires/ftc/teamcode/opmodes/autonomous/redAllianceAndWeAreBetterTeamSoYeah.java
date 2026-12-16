@@ -6,13 +6,17 @@ import com.acmerobotics.dashboard.canvas.Canvas;
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.acmerobotics.roadrunner.Action;
 import com.acmerobotics.roadrunner.Pose2d;
+import com.acmerobotics.roadrunner.PoseVelocity2d;
+import com.acmerobotics.roadrunner.Vector2d;
 import com.acmerobotics.roadrunner.ftc.Actions;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.GoBildaPinpointDriver;
 import org.firstinspires.ftc.teamcode.MecanumDrive;
@@ -26,19 +30,21 @@ import java.util.Locale;
  * the field in field coordinates, going under the center structure.
  *
  * WHAT IT DOES
- *   From START to the end, the turret aims at the tags and the spin motor picks its speed from the tag
- *   distance, the same as OB TeleOp Consolidated (see TagLockAndAutoRpm).
+ *   From START to the end, the turret aims at the tags, the same as OB TeleOp Consolidated (see
+ *   TagLockAndAutoRpm). The spin motor always shoots at SHOOT_RPM (3800), whatever the distance.
+ *   At INIT both flippers go UP.
  *   1.  The turret starts aiming at START.
  *   2.  shootAllBalls(): the spin motor starts, and it waits until the turret is locked on (green
  *       light) AND the spin motor is up to speed. The robot doesn't move while it waits.
  *   3.  Then it shoots: the intake feeds the balls into the shooter for FEED_TIME_SEC, then the spin
  *       motor and the intake stop.
  *   4.  It splines to the second spot (-53.7, -23), through (0, -39) under the center structure.
- *   5.  It runs the intake for 5 seconds.
+ *   5.  emptyFlower(): flippers DOWN, backs up a little, slams forward into the flower on the -x wall,
+ *       and runs the intake for 5 seconds. Then the flippers go back UP.
  *   6.  getSecondSide(): the Limelight looks for up to 2 seconds. Any tag 30-33 = UP, otherwise DOWN.
  *   7-9. If UP: shootAllBalls() again (aim, wait for locked + up to speed, shoot).
  *   10. It splines to the third spot (-47.1, -57.6), and keeps aiming until the end.
- *   With both shots it takes about 23 seconds, and 29 at most (if both shots wait the full
+ *   With both shots it takes about 24 seconds, and about 30 at most (if both shots wait the full
  *   MAX_AIM_WAIT_SEC).
  *
  *   Start   (62.3, -11.6)   heading 0      front against the +x wall
@@ -49,6 +55,7 @@ import java.util.Locale;
  * It uses OB TeleOp Consolidated's parts, with the same names and settings: the drive and the Pinpoint
  * (Road Runner), the intake "intakeLeft" + "intakeRight", and, through TagLockAndAutoRpm, the Limelight
  * "limelight", the turret servo "camServo", the spin motor "spinMotor" and the RGB light "rgbLight".
+ * Plus the two flipper servos, "flipperLeft" and "flipperRight" (add them to the Robot Configuration).
  * During Init, the Driver Hub lists the tags the camera sees. The turret starts aiming at START.
  *
  * Run it only AFTER Road Runner is tuned (see ROADRUNNER_GUIDE.md). It launches anything that is loaded.
@@ -81,6 +88,9 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     // and coordinatePointsGet.
     public static final Pose2d START_POSE = new Pose2d(62.3, -11.6, Math.toRadians(0));
 
+    // The spin motor's speed for every shot in this auto, instead of the TeleOp's DISTANCE -> RPM table
+    private static final double SHOOT_RPM = 3800.0;
+
     // shootAllBalls() waits until the turret is locked on (green light) AND the spin motor is up to
     // speed, then feeds the balls for FEED_TIME_SEC. If it's still not both after MAX_AIM_WAIT_SEC, it
     // shoots anyway, so the auto never gets stuck here and never drives off with the balls still loaded
@@ -89,8 +99,32 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private static final double MAX_AIM_WAIT_SEC = 4.0;
     // How long the intake feeds the balls into the shooter. Raise it if balls are left over.
     private static final double FEED_TIME_SEC = 3.0;
-    // How long the intake runs at the second spot
+    // How long emptyFlower() runs the intake at the second spot
     private static final double INTAKE_TIME_SEC = 5.0;
+
+    // emptyFlower() at the second spot. There, Road Runner's front (the motorFront end, the BACK in
+    // TeleOp) faces the flower on the -x wall, about 4 in away, so "forward" is toward the flower.
+    private static final double BACK_UP_IN = 3.0;         // "back a little": how far it backs up, inches
+    private static final double BACK_UP_POWER = 0.4;      // drive power while backing up (0 to 1)
+    private static final double BACK_UP_MAX_SEC = 0.5;    // it stops backing up after this long anyway
+    private static final double SLAM_POWER = 1.0;         // drive power for the slam (1 = full)
+    private static final double SLAM_TIME_SEC = 0.5;      // how long it drives forward for the slam
+
+    // The flippers: two servos, "flipperLeft" and "flipperRight" in the Robot Configuration.
+    //   flip UP:   both at their UP (init) positions. They go there at INIT.
+    //   flip DOWN: both FLIP_DOWN_DEG (90) down from their UP positions.
+    // Each servo's position (0 to 1) with its flipper UP. PLACEHOLDERS: find them on the robot first.
+    private static final double FLIPPER_LEFT_UP_POS  = 0.5;
+    private static final double FLIPPER_RIGHT_UP_POS = 0.5;
+    // Which way each servo turns to go DOWN: -1 = toward lower positions, +1 = toward higher ones.
+    // If a flipper goes up instead of down, change its sign. (Two servos that face each other turn
+    // opposite ways: then one is -1 and the other +1.)
+    private static final int FLIPPER_LEFT_DOWN_WAY  = -1;
+    private static final int FLIPPER_RIGHT_DOWN_WAY = -1;
+    // How many degrees the servo turns from position 0 to 1: goBILDA 2000 Series Dual Mode Servo 300,
+    // REV Smart Robot Servo 270, Axon whatever it's programmed to (often 180 or 355).
+    private static final double FLIPPER_SERVO_RANGE_DEG = 300.0;
+    private static final double FLIP_DOWN_DEG = 90.0;
 
     // The longest getSecondSide() looks for tags. It stops early once it sees a tag from the row it's
     // looking for, because the answer is UP then.
@@ -113,12 +147,15 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private static final double MAX_INIT_TURN_DEG = 2.0;
 
     public enum Side { UP, DOWN }
+    public enum Flip { UP, DOWN }
 
     private Side secondSide = null;  // null = hasn't looked yet
+    private Flip flip = Flip.UP;
 
     private MecanumDrive drive;
     private TagLockAndAutoRpm aim;  // the turret tag lock and the spin motor, as in the TeleOp
     private DcMotorEx intakeLeft, intakeRight;
+    private Servo flipperLeft, flipperRight;   // null if not in the Robot Configuration
     private String step = "";       // what the auto is doing, for the Driver Hub
 
     @Override
@@ -126,6 +163,14 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         drive = new MecanumDrive(hardwareMap, START_POSE);
         // The turret goes to its start position (0.32) here, like the TeleOp's Init
         aim = new TagLockAndAutoRpm(hardwareMap);
+        // Every shot at SHOOT_RPM, not the speed from the distance table
+        aim.setFixedRpm(SHOOT_RPM);
+
+        // The flippers go UP here. If they aren't in the Robot Configuration, the auto still runs
+        // without them, and the Init screen says so.
+        flipperLeft = hardwareMap.tryGet(Servo.class, "flipperLeft");
+        flipperRight = hardwareMap.tryGet(Servo.class, "flipperRight");
+        setFlip(Flip.UP);
 
         // BRAKE so the rollers stop right away
         intakeLeft = hardwareMap.get(DcMotorEx.class, "intakeLeft");
@@ -183,6 +228,10 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
             telemetry.addLine("redAllianceAndWeAreBetterTeamSoYeah. Is the robot at (62.3, -11.6), facing +x,");
             telemetry.addLine("with its motorFront end (the BACK in TeleOp) against the +x wall? Press START.");
             addInitPoseCheck();
+            if (flipperLeft == null || flipperRight == null) {
+                telemetry.addLine("!! \"flipperLeft\" and \"flipperRight\" must both be in the Robot");
+                telemetry.addLine("!! Configuration. Missing ones are skipped in emptyFlower().");
+            }
             telemetry.addData("Limelight sees tags", tagsText(aim.tagIdsInView()));
             telemetry.update();
             sleep(50);
@@ -200,8 +249,8 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         // 4) Spline to the second spot (the other side), under the center structure.
         driveAlong("Driving to the second spot", toSecondSpot);
 
-        // 5) Run the intake for 5 seconds.
-        runIntake(INTAKE_TIME_SEC);
+        // 5) Empty the flower: flippers down, back up a little, slam forward, run the intake.
+        emptyFlower();
 
         // 6) Is the other side's row up? (2 seconds at most)
         getSecondSide();
@@ -266,6 +315,67 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         // 3) Stop
         setIntakePower(0.0);
         aim.spinOff();
+    }
+
+    /**
+     * At the second spot, facing the flower on the -x wall:
+     *   1. Flips both flippers DOWN.
+     *   2. Backs up a little: BACK_UP_IN (3 in), measured with the Pinpoint, BACK_UP_MAX_SEC at most.
+     *   3. Slams forward into the flower at SLAM_POWER for SLAM_TIME_SEC.
+     *   4. Runs the intake for INTAKE_TIME_SEC (5 s).
+     *   5. Flips both flippers back UP.
+     * The turret keeps aiming the whole time.
+     */
+    private void emptyFlower() {
+        if (!opModeIsActive()) return;
+
+        // 1) Flippers down
+        step = "emptyFlower(): flippers down, backing up";
+        setFlip(Flip.DOWN);
+
+        // 2) Back up a little (Road Runner's back, away from the flower)
+        Vector2d from = drive.localizer.getPose().position;
+        ElapsedTime timer = new ElapsedTime();
+        drive.setDrivePowers(new PoseVelocity2d(new Vector2d(-BACK_UP_POWER, 0.0), 0.0));
+        while (opModeIsActive() && timer.seconds() < BACK_UP_MAX_SEC
+                && drive.localizer.getPose().position.minus(from).norm() < BACK_UP_IN) {
+            aimUpdate();   // also reads the Pinpoint
+            showStatus();
+        }
+
+        // 3) Slam forward into the flower
+        step = "emptyFlower(): slamming forward";
+        drive.setDrivePowers(new PoseVelocity2d(new Vector2d(SLAM_POWER, 0.0), 0.0));
+        timer.reset();
+        while (opModeIsActive() && timer.seconds() < SLAM_TIME_SEC) {
+            aimUpdate();
+            showStatus();
+        }
+        drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0.0, 0.0), 0.0));
+
+        // 4) Run the intake
+        runIntake(INTAKE_TIME_SEC);
+
+        // 5) Flippers back up. They have the side check (up to 2 s) and any shot to get there
+        //    before the robot drives on.
+        setFlip(Flip.UP);
+    }
+
+    /**
+     * Sets the flippers: UP = both servos at their UP (init) positions, DOWN = both FLIP_DOWN_DEG (90)
+     * down from there. A flipper that isn't in the Robot Configuration is skipped.
+     */
+    private void setFlip(Flip newFlip) {
+        flip = newFlip;
+        double down = FLIP_DOWN_DEG / FLIPPER_SERVO_RANGE_DEG;   // 90 degrees, as a change in servo position
+        if (flipperLeft != null) {
+            flipperLeft.setPosition(flip == Flip.UP ? FLIPPER_LEFT_UP_POS
+                    : Range.clip(FLIPPER_LEFT_UP_POS + FLIPPER_LEFT_DOWN_WAY * down, 0.0, 1.0));
+        }
+        if (flipperRight != null) {
+            flipperRight.setPosition(flip == Flip.UP ? FLIPPER_RIGHT_UP_POS
+                    : Range.clip(FLIPPER_RIGHT_UP_POS + FLIPPER_RIGHT_DOWN_WAY * down, 0.0, 1.0));
+        }
     }
 
     /** Runs the intake (like holding RT) for this many seconds, then stops it. The turret keeps aiming. */
@@ -387,6 +497,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
             telemetry.addData("!! Pinpoint", pinpointStatus() + " (not tracking: check the pod cables)");
         }
         telemetry.addData("Second side", secondSide == null ? "not looked yet" : secondSide);
+        telemetry.addData("Flippers", flip);
         telemetry.addData("Limelight sees tags", tagsText(aim.tagIdsInView()));
         aim.addTelemetry(telemetry);
         Pose2d pose = drive.localizer.getPose();

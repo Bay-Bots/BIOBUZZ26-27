@@ -139,8 +139,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // middle of the row (halfway between its 2nd and 3rd tags), not at the tag it sees. How far to
     // the side of the tag that is, as the camera sees it, is worked out each frame from the
     // Limelight's 3D data (where the camera is compared to the tag), so the aim stays on the middle
-    // at any distance and from either side. The end tags (30, 33, 34, 37) are 1.5 spacings from the
-    // middle and the inner tags half a spacing. A tag in no row here is aimed at directly.
+    // at any distance and from either side. The end tags (30, 33, 34, 37) are END_TAG_TO_MIDDLE_IN from
+    // the middle and the inner tags half a spacing. A tag in no row here is aimed at directly.
     //
     // Each row's tag IDs in order from LEFT to RIGHT, as seen when you face the tags.
     // PLACEHOLDER ORDER, NOT CHECKED ON THE FIELD. With two tags of a row in view, the Driver
@@ -154,6 +154,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // Distance between the centers of two neighboring tags in a row, in inches.
     // PLACEHOLDER: measure it on the field. The "Row check" line also measures it.
     private static final double TAG_SPACING_IN = 6.0;
+
+    // How far the END tags of a row (30, 33, 34, 37) are from the middle of the row, center to center,
+    // in inches. The official BIOBUZZ field (the FTC SDK's tag library) puts them 6.5 in from the
+    // middle. With 1.5 * TAG_SPACING_IN (9 in), the turret aimed about 2.5 in past the middle whenever
+    // it followed an end tag. Raise it if the aim on an end tag stops short of the middle, lower it if
+    // it goes past. The auto has the same setting in TagLockAndAutoRpm: change both.
+    private static final double END_TAG_TO_MIDDLE_IN = 6.5;
 
     // Which way the Limelight's 3D data counts sideways. Limelight's documentation says its X
     // points to the right of the tag, as seen when you face the tag: true. Only change this if the
@@ -971,13 +978,17 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     /**
      * How far right of the tag (as seen when you face the tags) the middle of its row is, in
-     * inches. In a row of 4 the end tags are 1.5 spacings from the middle and the inner tags half a
-     * spacing. 0 for a tag in no row.
+     * inches. In a row of 4 the end tags are END_TAG_TO_MIDDLE_IN from the middle and the inner tags
+     * half a spacing. 0 for a tag in no row.
      */
     private static double inchesToRowMiddle(int tagId) {
         int[] row = rowOf(tagId);
         if (row == null) return 0.0;
-        return ((row.length - 1) / 2.0 - placeInRow(row, tagId)) * TAG_SPACING_IN;
+        int place = placeInRow(row, tagId);
+        double toMiddle = ((row.length - 1) / 2.0 - place) * TAG_SPACING_IN;
+        // The end tags: END_TAG_TO_MIDDLE_IN, toward the middle
+        if (place == 0 || place == row.length - 1) toMiddle = Math.signum(toMiddle) * END_TAG_TO_MIDDLE_IN;
+        return toMiddle;
     }
 
     /** The row in TAG_ROWS that a tag is in, or null if it is in none. */
