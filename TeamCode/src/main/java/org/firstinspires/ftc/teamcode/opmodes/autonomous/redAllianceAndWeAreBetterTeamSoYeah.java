@@ -14,13 +14,13 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
-import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.GoBildaPinpointDriver;
 import org.firstinspires.ftc.teamcode.MecanumDrive;
 import org.firstinspires.ftc.teamcode.PinpointLocalizer;
+import org.firstinspires.ftc.teamcode.opmodes.Flippers;
+import org.firstinspires.ftc.teamcode.opmodes.Flippers.Flip;
 
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +56,7 @@ import java.util.Locale;
  * (Road Runner), the intake "intakeLeft" + "intakeRight", and, through TagLockAndAutoRpm, the Limelight
  * "limelight", the turret servo "camServo", the spin motor "spinMotor" and the RGB light "rgbLight".
  * Plus the two flipper servos, "flipperLeft" and "flipperRight" (add them to the Robot Configuration).
+ * Their settings are in Flippers.java, shared with OB TeleOp Consolidated (X runs emptyFlower there).
  * During Init, the Driver Hub lists the tags the camera sees. The turret starts aiming at START.
  *
  * Run it only AFTER Road Runner is tuned (see ROADRUNNER_GUIDE.md). It launches anything that is loaded.
@@ -113,18 +114,8 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     // The flippers: two servos, "flipperLeft" and "flipperRight" in the Robot Configuration.
     //   flip UP:   both at their UP (init) positions. They go there at INIT.
     //   flip DOWN: both FLIP_DOWN_DEG (90) down from their UP positions.
-    // Each servo's position (0 to 1) with its flipper UP. PLACEHOLDERS: find them on the robot first.
-    private static final double FLIPPER_LEFT_UP_POS  = 0.5;
-    private static final double FLIPPER_RIGHT_UP_POS = 0.5;
-    // Which way each servo turns to go DOWN: -1 = toward lower positions, +1 = toward higher ones.
-    // If a flipper goes up instead of down, change its sign. (Two servos that face each other turn
-    // opposite ways: then one is -1 and the other +1.)
-    private static final int FLIPPER_LEFT_DOWN_WAY  = -1;
-    private static final int FLIPPER_RIGHT_DOWN_WAY = -1;
-    // How many degrees the servo turns from position 0 to 1: goBILDA 2000 Series Dual Mode Servo 300,
-    // REV Smart Robot Servo 270, Axon whatever it's programmed to (often 180 or 355).
-    private static final double FLIPPER_SERVO_RANGE_DEG = 300.0;
-    private static final double FLIP_DOWN_DEG = 90.0;
+    // Their settings (FLIPPER_LEFT_UP_POS and the rest) are in Flippers.java, shared with OB TeleOp
+    // Consolidated, so they are set once for both.
 
     // The longest getSecondSide() looks for tags. It stops early once it sees a tag from the row it's
     // looking for, because the answer is UP then.
@@ -147,15 +138,13 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private static final double MAX_INIT_TURN_DEG = 2.0;
 
     public enum Side { UP, DOWN }
-    public enum Flip { UP, DOWN }
 
     private Side secondSide = null;  // null = hasn't looked yet
-    private Flip flip = Flip.UP;
 
     private MecanumDrive drive;
     private TagLockAndAutoRpm aim;  // the turret tag lock and the spin motor, as in the TeleOp
     private DcMotorEx intakeLeft, intakeRight;
-    private Servo flipperLeft, flipperRight;   // null if not in the Robot Configuration
+    private Flippers flippers;      // the two flipper servos (see Flippers.java)
     private String step = "";       // what the auto is doing, for the Driver Hub
 
     @Override
@@ -168,9 +157,8 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
 
         // The flippers go UP here. If they aren't in the Robot Configuration, the auto still runs
         // without them, and the Init screen says so.
-        flipperLeft = hardwareMap.tryGet(Servo.class, "flipperLeft");
-        flipperRight = hardwareMap.tryGet(Servo.class, "flipperRight");
-        setFlip(Flip.UP);
+        flippers = new Flippers(hardwareMap);
+        flippers.setFlip(Flip.UP);
 
         // BRAKE so the rollers stop right away
         intakeLeft = hardwareMap.get(DcMotorEx.class, "intakeLeft");
@@ -228,7 +216,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
             telemetry.addLine("redAllianceAndWeAreBetterTeamSoYeah. Is the robot at (62.3, -11.6), facing +x,");
             telemetry.addLine("with its motorFront end (the BACK in TeleOp) against the +x wall? Press START.");
             addInitPoseCheck();
-            if (flipperLeft == null || flipperRight == null) {
+            if (!flippers.bothConfigured()) {
                 telemetry.addLine("!! \"flipperLeft\" and \"flipperRight\" must both be in the Robot");
                 telemetry.addLine("!! Configuration. Missing ones are skipped in emptyFlower().");
             }
@@ -331,7 +319,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
 
         // 1) Flippers down
         step = "emptyFlower(): flippers down, backing up";
-        setFlip(Flip.DOWN);
+        flippers.setFlip(Flip.DOWN);
 
         // 2) Back up a little (Road Runner's back, away from the flower)
         Vector2d from = drive.localizer.getPose().position;
@@ -358,24 +346,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
 
         // 5) Flippers back up. They have the side check (up to 2 s) and any shot to get there
         //    before the robot drives on.
-        setFlip(Flip.UP);
-    }
-
-    /**
-     * Sets the flippers: UP = both servos at their UP (init) positions, DOWN = both FLIP_DOWN_DEG (90)
-     * down from there. A flipper that isn't in the Robot Configuration is skipped.
-     */
-    private void setFlip(Flip newFlip) {
-        flip = newFlip;
-        double down = FLIP_DOWN_DEG / FLIPPER_SERVO_RANGE_DEG;   // 90 degrees, as a change in servo position
-        if (flipperLeft != null) {
-            flipperLeft.setPosition(flip == Flip.UP ? FLIPPER_LEFT_UP_POS
-                    : Range.clip(FLIPPER_LEFT_UP_POS + FLIPPER_LEFT_DOWN_WAY * down, 0.0, 1.0));
-        }
-        if (flipperRight != null) {
-            flipperRight.setPosition(flip == Flip.UP ? FLIPPER_RIGHT_UP_POS
-                    : Range.clip(FLIPPER_RIGHT_UP_POS + FLIPPER_RIGHT_DOWN_WAY * down, 0.0, 1.0));
-        }
+        flippers.setFlip(Flip.UP);
     }
 
     /** Runs the intake (like holding RT) for this many seconds, then stops it. The turret keeps aiming. */
@@ -497,7 +468,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
             telemetry.addData("!! Pinpoint", pinpointStatus() + " (not tracking: check the pod cables)");
         }
         telemetry.addData("Second side", secondSide == null ? "not looked yet" : secondSide);
-        telemetry.addData("Flippers", flip);
+        telemetry.addData("Flippers", flippers.getFlip());
         telemetry.addData("Limelight sees tags", tagsText(aim.tagIdsInView()));
         aim.addTelemetry(telemetry);
         Pose2d pose = drive.localizer.getPose();
