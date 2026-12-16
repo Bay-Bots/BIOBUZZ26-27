@@ -40,7 +40,7 @@ import java.util.Locale;
  *       motor and the intake stop.
  *   4.  It splines to the second spot (-53.7, -23), through (0, -39) under the center structure.
  *   5.  emptyFlower(): flippers DOWN, backs up a little, slams forward into the flower on the -x wall,
- *       and runs the intake for 5 seconds. The flippers stay down.
+ *       and runs the intake for 5 seconds. Then the flippers go back UP.
  *   6.  getSecondSide(): the Limelight looks for up to 2 seconds. Any tag 30-33 = UP, otherwise DOWN.
  *   7-9. If UP: shootAllBalls() again (aim, wait for locked + up to speed, shoot).
  *   10. It splines to the third spot (-47.1, -57.6), and keeps aiming until the end.
@@ -319,10 +319,11 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
 
     /**
      * At the second spot, facing the flower on the -x wall:
-     *   1. Flips both flippers DOWN (they stay down).
+     *   1. Flips both flippers DOWN.
      *   2. Backs up a little: BACK_UP_IN (3 in), measured with the Pinpoint, BACK_UP_MAX_SEC at most.
      *   3. Slams forward into the flower at SLAM_POWER for SLAM_TIME_SEC.
      *   4. Runs the intake for INTAKE_TIME_SEC (5 s).
+     *   5. Flips both flippers back UP.
      * The turret keeps aiming the whole time.
      */
     private void emptyFlower() {
@@ -354,6 +355,10 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
 
         // 4) Run the intake
         runIntake(INTAKE_TIME_SEC);
+
+        // 5) Flippers back up. They have the side check (up to 2 s) and any shot to get there
+        //    before the robot drives on.
+        setFlip(Flip.UP);
     }
 
     /**

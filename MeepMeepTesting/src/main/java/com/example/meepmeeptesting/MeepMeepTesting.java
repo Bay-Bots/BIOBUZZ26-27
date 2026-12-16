@@ -104,7 +104,7 @@ public class MeepMeepTesting {
         myBot.runAction(new SequentialAction(
                 new SleepAction(4 + 3),   // shootAllBalls(): up to 4 s to lock on + get up to speed, 3 s feeding
                 toSecondSpot,
-                new SleepAction(0.3 + 0.5 + 5), // emptyFlower(): back up 3", slam forward, intake 5 s (shown standing still)
+                new SleepAction(0.3 + 0.5 + 5), // emptyFlower(): flippers down, back up 3", slam forward, intake 5 s, flippers up (shown standing still)
                 new SleepAction(2),       // getSecondSide(): 2 s at most
                 new SleepAction(4 + 3),   // shootAllBalls() again, only if the second side is UP
                 toThirdSpot));
