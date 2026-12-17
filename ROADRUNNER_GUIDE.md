@@ -21,7 +21,7 @@ Dashboard graphs, on the Driver Hub. Official docs: https://rr.brott.dev/docs/v1
 | [`TeamCode/.../tuning/`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/tuning) | Tuning op modes, set up for the Pinpoint and our two pods only (`TuningOpModes.java` lists them in order) |
 | [`TeamCode/.../opmodes/autonomous/RoadRunnerExampleAuto.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/RoadRunnerExampleAuto.java) | Template auto: a path plus the spin motor, intake and turret from OB TeleOp Consolidated |
 | [`TeamCode/.../opmodes/autonomous/redAllianceAndWeAreBetterTeamSoYeah.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/redAllianceAndWeAreBetterTeamSoYeah.java) | `redAllianceAndWeAreBetterTeamSoYeah`: shoots, reads the AprilTags with the Limelight to pick what to do, and splines across the field under the center structure, in field coordinates. The turret aims and the spin motor picks its speed like in OB TeleOp Consolidated |
-| [`TeamCode/.../opmodes/autonomous/TagLockAndAutoRpm.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/TagLockAndAutoRpm.java) | A copy of OB TeleOp Consolidated's turret tag lock and auto RPM, for autos. It doesn't change when the TeleOp does: change both |
+| [`TeamCode/.../opmodes/autonomous/TagLockAndAutoRpm.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/autonomous/TagLockAndAutoRpm.java) | A copy of OB TeleOp Consolidated's turret tag lock and auto RPM, for autos. It doesn't change when the TeleOp does: change both (except `DEFAULT_RPM` and the auto RPM rule, which are shared in `ShooterRpmTable`) |
 | [`MeepMeepTesting/`](MeepMeepTesting/src/main/java/com/example/meepmeeptesting/MeepMeepTesting.java) | Path previewer that runs on your laptop |
 | [`TeamCode/.../opmodes/coordinatePointsGet.java`](TeamCode/src/main/java/org/firstinspires/ftc/teamcode/opmodes/coordinatePointsGet.java) | Push or drive the robot to a spot; the Driver Hub shows that spot in MeepMeep coordinates |
 
@@ -458,6 +458,6 @@ Road Runner FTC 0.1.25 needs SDK 10.0 or newer. It hasn't been tested on this ro
   separate pod encoders, drive-motor-encoder tracking (and the Control Hub IMU it used), and tank drive.
 - **Added** MeepMeep (`MeepMeepTesting/`, plus the `MeepMeep` run configuration in `.run/`), the example
   auto, and this guide.
-- **Restored `opmodes/ShooterRpmTable.java`.** It was deleted on Dec 1, but
-  `LimelightTagLockAutoRpm.java` still uses it, so the project didn't compile. If you meant to remove
-  auto-RPM, delete `LimelightTagLockAutoRpm.java` too and the build will still work.
+- **Restored `opmodes/ShooterRpmTable.java`.** It was deleted on Dec 1, but other programs still used it.
+  It now holds `DEFAULT_RPM` (3700) and the auto RPM rule (3700 RPM at 130 cm floor distance, ±6 RPM per
+  cm) for every shooting program, so don't delete it.

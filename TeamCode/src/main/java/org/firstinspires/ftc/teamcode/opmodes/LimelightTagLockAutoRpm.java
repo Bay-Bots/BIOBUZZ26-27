@@ -23,7 +23,8 @@ import java.util.List;
  * away the AprilTag is, instead of stepping it up and down by hand.
  *
  * Part A (the camera) is the same as LimelightTagLockRpmStepUp. Part B (the motor) reads the
- * tag's distance from the Limelight and picks the RPM from a table:
+ * tag's distance from the Limelight and sets the RPM from that distance with the auto RPM rule in
+ * ShooterRpmTable:
  *
  * PART A - LIMELIGHT TAG LOCK (automatic, no buttons)
  *   The Limelight 3A is on a turret that a servo turns left and right. It finds AprilTag
@@ -49,10 +50,11 @@ import java.util.List;
  *   in the Robot Configuration, the program runs the same and the Driver Station says so.
  *
  * PART B - AUTO RPM FROM TAG DISTANCE for a goBILDA 6000 RPM (5203 Yellow Jacket, 1:1) motor
- *   When you press PLAY the motor spins at DEFAULT_RPM (2500) until the camera sees a tag.
+ *   When you press PLAY the motor spins at DEFAULT_RPM (3700) until the camera sees a tag.
  *   While a tag is in view, the Limelight measures the floor distance to the tag (from the
  *   spot under the tag's center to the spot under the Limelight lens), and the motor speed
- *   comes from a DISTANCE -> RPM table (in between table rows it blends the two nearest rows).
+ *   comes from ShooterRpmTable.autoRpmForFloorDistance(): 3700 RPM at 130 cm, 6 RPM more for
+ *   every cm farther and 6 less for every cm closer.
  *   If the tag goes out of view, the motor holds the last speed it had. Speed is closed-loop
  *   (setVelocity), so it holds RPM under load.
  *
@@ -60,12 +62,9 @@ import java.util.List;
  *     - Dpad down:       STOP (motor coasts down)
  *     - A while stopped: restart (back to automatic speed)
  *
- *   WHERE THE TABLE COMES FROM: the built-in TABLE_DISTANCE_IN / TABLE_RPM below, whose RPMs are
- *   placeholders until you fill them in. To find the real RPMs, run "Limelight Tag Lock + RPM
- *   Step Up": at each distance, step the RPM until the shots land, then write down the floor
- *   distance and the target RPM it shows. If a table is saved on the Robot Controller
- *   (/sdcard/FIRST/settings/shooter_rpm_table.csv, see ShooterRpmTable), this OpMode uses that
- *   one instead. The Driver Station shows which table is in use.
+ *   TO CHANGE THE RPM RULE: edit AUTO_RPM_AT_REFERENCE, AUTO_RPM_REFERENCE_CM and AUTO_RPM_PER_CM in
+ *   ShooterRpmTable. OB TeleOp Consolidated and the autos use the same rule. "Limelight Tag Lock +
+ *   RPM Step Up" shows the same floor distance, to check the rule at a few distances.
  *
  *   HOW DISTANCE IS MEASURED: see ShooterRpmTable. By default, from the Limelight's 3D AprilTag
  *   data (DISTANCE_METHOD there can switch to an estimate from ty and the camera geometry).
@@ -110,9 +109,6 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
     private static final int[] TARGET_TAG_IDS = { 34, 35, 36, 37 };   // the tags this program looks for
-
-    // A result older than this means the Limelight has stopped sending data
-    private static final long MAX_RESULT_AGE_MS = 250;
 
     // =========================
     // PART A: Camera servo THESE NEED TO BE MODIFIED SO YOU DONT BREAK THE WHOLE THING
@@ -205,20 +201,9 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
     private static final double MAX_RPM = 6000.0;
 
-    // Speed used from PLAY until the camera has measured a distance for the first time
-    private static final double DEFAULT_RPM = 2500.0;
-
-    // =========================
-    // PART B: Built-in DISTANCE -> RPM table. ONLY USED IF THERE IS NO TABLE SAVED ON THE ROBOT
-    // CONTROLLER. THE RPM NUMBERS ARE PLACEHOLDERS: find the real ones with "Limelight Tag Lock +
-    // RPM Step Up", which shows the same floor distance.
-    // =========================
-    // Floor distance to the tag, in inches (closest first). Each distance pairs with the RPM
-    // directly below it. Closer than the first row uses the first RPM; farther than the last
-    // row uses the last RPM. You can add or remove rows, as long as both lists stay the same
-    // length. OB TeleOp Consolidated has its own copy of this table: change both.
-    private static final double[] TABLE_DISTANCE_IN = {   24,   36,   48,   60,   72,   96,  120,  144,  168 };
-    private static final double[] TABLE_RPM         = { 2500, 2800, 3100, 3400, 3700, 4300, 4900, 5500, 6000 };
+    // Speed used from PLAY until the camera has measured a distance for the first time (no
+    // Limelight, or no tag seen yet). Shared by all the shooting programs: change it in ShooterRpmTable.
+    private static final double DEFAULT_RPM = ShooterRpmTable.DEFAULT_RPM;
 
     // Smooths out jitter in the distance reading so the motor speed does not wobble.
     // 1.0 = no smoothing (follows every reading), smaller = smoother but slower to react.
@@ -234,7 +219,7 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     // =========================
     // Hardware
     // =========================
-    private Limelight3A limelight;
+    private LimelightLink limelight;                  // the Limelight (see LimelightLink)
     private Servo camServo;
     private Servo light;                              // RGB indicator light, or null if not configured
     private DcMotorEx motor;
@@ -284,12 +269,8 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     private ShooterRpmTable.DistanceSource distanceSource = ShooterRpmTable.DistanceSource.NONE;
     private double lastTyDeg = 0.0;          // ty of the tag this loop, for the Driver Station
 
-    private ShooterRpmTable table;           // the DISTANCE -> RPM table in use
-    private boolean tableFromFile = false;   // true: loaded from the file saved on the Robot Controller
-
     @Override
     public void runOpMode() {
-        limelight = hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME);
         camServo = hardwareMap.get(Servo.class, CAM_SERVO_NAME);
         motor = hardwareMap.get(DcMotorEx.class, MOTOR_NAME);
 
@@ -308,32 +289,28 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         light = hardwareMap.tryGet(Servo.class, LIGHT_NAME);
         setLight(RgbIndicatorLight.OFF);
 
-        // Use the table saved on the Robot Controller if there is one, else the built-in one
-        ShooterRpmTable saved = ShooterRpmTable.loadOrNull();
-        tableFromFile = saved != null;
-        table = tableFromFile ? saved : new ShooterRpmTable(TABLE_DISTANCE_IN, TABLE_RPM);
+        // How often telemetry goes to the Driver Station over Wi-Fi. It was 11 ms (about 90 times a
+        // second), which keeps the Wi-Fi link busy the whole run. 50 ms (20 times a second) is still
+        // smooth to read and is much lighter on the Control Hub's Wi-Fi.
+        telemetry.setMsTransmissionInterval(50);
 
-        // Send telemetry often so the Driver Station keeps up with the camera
-        telemetry.setMsTransmissionInterval(11);
+        // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
+        // starts when it's ready, and Play works either way (see LimelightLink).
+        limelight = new LimelightLink(hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
 
-        // The Limelight takes a while to boot, so keep asking until it switches pipelines
-        while (opModeInInit() && !limelight.pipelineSwitch(PIPELINE_INDEX)) {
-            telemetry.addData("Status", "Waiting for the Limelight to respond");
+        // Until Play: show whether the Limelight is sending data. The turret already went to its start
+        // position above; everything else (search, motor) waits for Play.
+        while (opModeInInit()) {
+            limelight.read();
+            telemetry.addData("Status", "Ready. Press Play to search for AprilTag %s", targetIdsText());
+            telemetry.addData("Limelight", limelight.statusText());
+            telemetry.addData("Light", lightText());
+            telemetry.addData("Auto RPM", ShooterRpmTable.autoRpmRuleText());
+            telemetry.addLine(String.format("Motor speed is automatic from tag distance (%.0f RPM until a tag is seen)", DEFAULT_RPM));
+            telemetry.addLine("Dpad down: STOP | A while stopped: restart");
             telemetry.update();
-            sleep(500);
+            sleep(50);
         }
-
-        // Without start(), getLatestResult() always returns null
-        limelight.start();
-
-        telemetry.addData("Status", "Ready. Press Play to search for AprilTag %s", targetIdsText());
-        telemetry.addData("Light", lightText());
-        telemetry.addData("Table", tableText());
-        telemetry.addLine("Motor speed is automatic from tag distance (2500 RPM until a tag is seen)");
-        telemetry.addLine("Dpad down: STOP | A while stopped: restart");
-        telemetry.update();
-
-        waitForStart();
         loopTimer.reset();
 
         // Motor starts at DEFAULT_RPM. Don't count an A that was already held when Play was pressed.
@@ -371,11 +348,16 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
     // =====================================================================================
     // PART B - AUTO RPM FROM TAG DISTANCE
-    // Speed comes from the DISTANCE -> RPM table. Dpad down: stop, A while stopped: restart.
+    // Speed comes from the floor distance (ShooterRpmTable.autoRpmForFloorDistance). Dpad down: stop,
+    // A while stopped: restart.
     // =====================================================================================
     private void updateMotor() {
         // Measure the distance every loop (even while stopped) so the Driver Station shows it
         measureDistance();
+
+        // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
+        // distance and go back to DEFAULT_RPM (3700). A shorter dropout keeps the speed.
+        if (limelight.isLost()) haveDistance = false;
 
         // Edge detection: only react on the moment A goes from released -> pressed
         boolean a = gamepad1.a;
@@ -392,9 +374,9 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
         if (motorMode != MotorMode.STOPPED) {
             if (rawDistanceIn > 0.0) {
-                // Tag in view with a good distance: speed from the table
+                // Tag in view with a good distance: speed from the distance
                 motorMode = MotorMode.AUTO;
-                targetRpm = Range.clip(table.rpmFor(smoothedDistanceIn), 0.0, MAX_RPM);
+                targetRpm = Range.clip(ShooterRpmTable.autoRpmForFloorDistance(smoothedDistanceIn), 0.0, MAX_RPM);
             } else if (haveDistance) {
                 // No distance this loop: keep the last speed
                 motorMode = MotorMode.HOLDING;
@@ -441,31 +423,6 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         } else {
             smoothedDistanceIn += DISTANCE_SMOOTHING * (distance - smoothedDistanceIn);
         }
-    }
-
-    private String tableText() {
-        String range = String.format("%.0f-%.0f in", table.distanceAt(0), table.distanceAt(table.size() - 1));
-        return tableFromFile
-                ? String.format("saved on the Robot Controller (%d points, %s)", table.size(), range)
-                : "built-in PLACEHOLDER table, " + range + " (find the real RPMs with Limelight Tag Lock + RPM Step Up)";
-    }
-
-    /**
-     * Why the speed is what it is. Past either end of the table the RPM does not change any
-     * more, so say so: that is what it looks like when the motor seems "stuck".
-     */
-    private String autoText() {
-        double first = table.distanceAt(0);
-        double last = table.distanceAt(table.size() - 1);
-        if (smoothedDistanceIn > last) {
-            return String.format("AUTO - PAST the farthest table point (%.0f in), so it uses that point's %.0f RPM",
-                    last, table.rpmAt(table.size() - 1));
-        }
-        if (smoothedDistanceIn < first) {
-            return String.format("AUTO - CLOSER than the nearest table point (%.0f in), so it uses that point's %.0f RPM",
-                    first, table.rpmAt(0));
-        }
-        return "AUTO from distance";
     }
 
     private static double rpmToTicksPerSec(double rpm) {
@@ -572,8 +529,8 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
     /** Reads the newest Limelight result and picks out the tag the current section wants. */
     private void lookForTag() {
-        LLResult result = limelight.getLatestResult();
-        limelightHasData = result != null && result.getStaleness() <= MAX_RESULT_AGE_MS;
+        LLResult result = limelight.read();   // null while the Limelight isn't sending data
+        limelightHasData = result != null;
 
         tag = limelightHasData ? findTag(result.getFiducialResults()) : null;
         if (tag == null) return;
@@ -741,6 +698,7 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     // Telemetry (both parts)
     // =====================================================================================
     private void showTelemetry() {
+        telemetry.addData("Limelight", limelight.statusText());
         // PART A: Limelight
         switch (section) {
             case SEARCH:
@@ -770,22 +728,23 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
         telemetry.addLine();
         if (rawDistanceIn > 0.0) {
-            telemetry.addData("Floor distance", "%.1f in (smoothed %.1f in)", rawDistanceIn, smoothedDistanceIn);
+            telemetry.addData("Floor distance", "%.1f in = %.0f cm (smoothed %.0f cm)", rawDistanceIn,
+                    rawDistanceIn * ShooterRpmTable.CM_PER_INCH, smoothedDistanceIn * ShooterRpmTable.CM_PER_INCH);
             telemetry.addData("Measured with", distanceSource == ShooterRpmTable.DistanceSource.TAG_3D
                     ? "Limelight 3D data"
                     : String.format("ty estimate (ty %.1f deg, no 3D data from Limelight)", lastTyDeg));
         } else if (noDataFromTag) {
             telemetry.addData("Floor distance", "CAN'T MEASURE: " + ShooterRpmTable.noDistanceHelp());
         } else if (haveDistance) {
-            telemetry.addData("Floor distance", "tag not in view (last %.1f in)", smoothedDistanceIn);
+            telemetry.addData("Floor distance", "tag not in view (last %.0f cm)", smoothedDistanceIn * ShooterRpmTable.CM_PER_INCH);
         } else {
             telemetry.addData("Floor distance", "no tag seen yet");
         }
-        telemetry.addData("Table", tableText());
+        telemetry.addData("Auto RPM", ShooterRpmTable.autoRpmRuleText());
 
         switch (motorMode) {
             case WAITING_FOR_TAG: telemetry.addData("Motor", "DEFAULT %.0f RPM until a tag is seen", DEFAULT_RPM); break;
-            case AUTO:            telemetry.addData("Motor", autoText()); break;
+            case AUTO:            telemetry.addData("Motor", "AUTO from distance"); break;
             case HOLDING:         telemetry.addData("Motor", "HOLDING last speed (no distance right now)"); break;
             case STOPPED:         telemetry.addData("Motor", "STOPPED (press A to restart)"); break;
         }
