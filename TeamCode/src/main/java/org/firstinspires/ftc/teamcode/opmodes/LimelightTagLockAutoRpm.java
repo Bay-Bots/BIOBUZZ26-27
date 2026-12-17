@@ -109,6 +109,7 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     // PART A: AprilTag
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
+    private static final int LIMELIGHT_POLL_HZ = 50;          // results asked for per second (SDK default 100)
     private static final int[] TARGET_TAG_IDS = { 34, 35, 36, 37 };   // the tags this program looks for
 
     // A result older than this means the Limelight has stopped sending data
@@ -313,8 +314,10 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         tableFromFile = saved != null;
         table = tableFromFile ? saved : new ShooterRpmTable(TABLE_DISTANCE_IN, TABLE_RPM);
 
-        // Send telemetry often so the Driver Station keeps up with the camera
-        telemetry.setMsTransmissionInterval(11);
+        // How often telemetry goes to the Driver Station over Wi-Fi. It was 11 ms (about 90 times a
+        // second), which keeps the Wi-Fi link busy the whole run. 50 ms (20 times a second) is still
+        // smooth to read and is much lighter on the Control Hub's Wi-Fi.
+        telemetry.setMsTransmissionInterval(50);
 
         // The Limelight takes a while to boot, so keep asking until it switches pipelines
         while (opModeInInit() && !limelight.pipelineSwitch(PIPELINE_INDEX)) {
@@ -322,6 +325,11 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
             telemetry.update();
             sleep(500);
         }
+
+        // How often the SDK asks the Limelight for a new result over USB. The SDK's default is 100 times
+        // a second, each one a new connection over the Limelight's USB cable. 50 is lighter on the
+        // Control Hub's USB and processor, and the turret still gets a new result every 20 ms.
+        limelight.setPollRateHz(LIMELIGHT_POLL_HZ);
 
         // Without start(), getLatestResult() always returns null
         limelight.start();

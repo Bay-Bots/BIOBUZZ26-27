@@ -56,6 +56,7 @@ public class TagLockAndAutoRpm {
     // PART A: AprilTag (same as the TeleOp)
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
+    private static final int LIMELIGHT_POLL_HZ = 50;          // results asked for per second (SDK default 100)
     private static final int[] TARGET_TAG_IDS = { 30, 31, 32, 33, 34, 35, 36, 37 };   // the tags this program looks for
 
     // =========================
@@ -263,6 +264,9 @@ public class TagLockAndAutoRpm {
 
     /** Starts the Limelight. Without this, it never sends any data. */
     public void startLimelight() {
+        // 50 results a second instead of the SDK's 100, the same as the TeleOps: lighter on the
+        // Control Hub's USB and processor
+        limelight.setPollRateHz(LIMELIGHT_POLL_HZ);
         limelight.start();
     }
 
