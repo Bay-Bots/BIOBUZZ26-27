@@ -112,18 +112,12 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
                 .build();
         // =============================== PATH END ===============================
 
-        // The Limelight takes a while to boot, so keep asking until it switches pipelines (like the TeleOp)
-        while (opModeInInit() && !aim.limelightReady()) {
-            telemetry.addLine("Waiting for the Limelight to respond");
-            telemetry.update();
-            sleep(500);
-        }
-        aim.startLimelight();
-
-        // Until START: show what the camera sees. Nothing moves until START.
+        // Until START: show what the camera sees. Nothing moves until START. The Limelight started in
+        // new TagLockAndAutoRpm() and never holds up INIT or START (see LimelightLink).
         while (opModeInInit()) {
             aim.readCameraOnly();
             telemetry.addLine("Ready. Is the robot at the start spot, facing forward? Press START.");
+            telemetry.addData("Limelight", aim.limelightStatus());
             telemetry.addData("Limelight sees tags", aim.tagIdsInView().isEmpty() ? "none" : aim.tagIdsInView());
             telemetry.update();
             sleep(50);
@@ -172,7 +166,7 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
 
     /**
      * The spin motor ("spinMotor"), as Road Runner Actions. TagLockAndAutoRpm runs it like the TeleOp: its
-     * speed comes from the tag distance (2500 RPM until a tag has been measured).
+     * speed comes from the tag distance (3700 RPM until a tag has been measured).
      */
     public static class SpinMotor {
         private static final double MAX_WAIT_SEC = 2.0; // launch anyway after waiting this long

@@ -22,8 +22,11 @@ import java.util.Locale;
  *
  *   - LimelightTagLockRpmStepUp shows the distance while you step the RPM by hand, to find the
  *     right RPM for each distance.
- *   - LimelightTagLockAutoRpm and OBTeleOp_Consolidated set the motor speed from the table for
- *     the distance they measure (OBTeleOp_Consolidated measures to the middle of the row of tags).
+ *   - LimelightTagLockAutoRpm, OBTeleOp_Consolidated and the autos (TagLockAndAutoRpm) set the motor
+ *     speed with autoRpmForFloorDistance() below (3700 RPM at 130 cm, +-6 RPM per cm) for the
+ *     distance they measure (OBTeleOp_Consolidated and the autos measure to the middle of the row
+ *     of tags), and spin at DEFAULT_RPM below until they have a distance.
+ *   The DISTANCE -> RPM table part of this class (and the saved file) is no longer used by them.
  *
  * DISTANCE = the distance along the floor from the spot directly under the center of the
  * AprilTag to the spot directly under the Limelight's lens, in inches. The tag must be mounted
@@ -47,6 +50,40 @@ import java.util.Locale;
 public final class ShooterRpmTable {
 
     public static final String FILE_NAME = "shooter_rpm_table.csv";
+
+    // =====================================================================================
+    // SPIN MOTOR SPEEDS SHARED BY THE SHOOTING PROGRAMS
+    // =====================================================================================
+    /**
+     * The spin motor's speed when there is no distance from the Limelight (it isn't connected, or it
+     * hasn't seen a tag yet). Every shooting program starts from this one number.
+     */
+    public static final double DEFAULT_RPM = 3700.0;
+
+    /**
+     * AUTO RPM: the speed for a floor distance. AUTO_RPM_AT_REFERENCE at AUTO_RPM_REFERENCE_CM (130 cm),
+     * AUTO_RPM_PER_CM (6) more for every centimeter farther, and 6 less for every centimeter closer:
+     *   120 cm -> 3640 RPM,  130 cm -> 3700 RPM,  150 cm -> 3820 RPM,  200 cm -> 4120 RPM
+     * Used by OB TeleOp Consolidated, Limelight Tag Lock + Auto RPM and the autos (TagLockAndAutoRpm),
+     * in place of the DISTANCE -> RPM table. Change it here and all of them change.
+     */
+    public static final double AUTO_RPM_AT_REFERENCE = 3700.0;
+    public static final double AUTO_RPM_REFERENCE_CM = 130.0;
+    public static final double AUTO_RPM_PER_CM = 6.0;
+
+    public static final double CM_PER_INCH = 2.54;
+
+    /** The auto RPM for a floor distance in inches (the programs measure in inches). Not clipped. */
+    public static double autoRpmForFloorDistance(double floorInches) {
+        double cm = floorInches * CM_PER_INCH;
+        return AUTO_RPM_AT_REFERENCE + AUTO_RPM_PER_CM * (cm - AUTO_RPM_REFERENCE_CM);
+    }
+
+    /** The auto RPM rule, for the Driver Hub. */
+    public static String autoRpmRuleText() {
+        return String.format(Locale.US, "%.0f RPM at %.0f cm, %+.0f RPM per cm farther",
+                AUTO_RPM_AT_REFERENCE, AUTO_RPM_REFERENCE_CM, AUTO_RPM_PER_CM);
+    }
 
     // =====================================================================================
     // Camera geometry for measuring distance WITHOUT the Limelight's 3D data (method 2 above).

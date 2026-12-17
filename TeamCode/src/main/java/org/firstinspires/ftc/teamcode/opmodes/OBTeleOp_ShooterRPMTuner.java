@@ -73,7 +73,7 @@ public class OBTeleOp_ShooterRPMTuner extends OpMode {
     private static final int RIGHT_CMD_SIGN = -1;
 
     // RPM tuning
-    private static final double DEFAULT_RPM = 4500.0;
+    private static final double DEFAULT_RPM = ShooterRpmTable.DEFAULT_RPM;   // 3700: shared by all the shooting programs
     private static final double MIN_RPM = 0.0;
     private static final double MAX_RPM = 6000.0;
 

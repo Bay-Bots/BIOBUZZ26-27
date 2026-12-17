@@ -15,6 +15,7 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 import org.firstinspires.ftc.robotcore.external.navigation.Position;
+import org.firstinspires.ftc.teamcode.opmodes.LimelightLink;
 import org.firstinspires.ftc.teamcode.opmodes.RgbIndicatorLight;
 import org.firstinspires.ftc.teamcode.opmodes.ShooterRpmTable;
 
@@ -29,7 +30,7 @@ import java.util.List;
  * This is a COPY of the TeleOp's code, with the same settings, so in an auto the turret aims and the spin
  * motor picks its speed exactly like in the TeleOp. The TeleOp doesn't use this class: changing a setting
  * in the TeleOp does not change it here, and the other way around. If you change one, change both.
- * (How the tag lock and the DISTANCE -> RPM table work, and how to tune them: see the TeleOp and
+ * (How the tag lock and the auto RPM work, and how to tune them: see the TeleOp and
  * LimelightTagLockAutoRpm.)
  *
  * How it differs from the TeleOp:
@@ -37,7 +38,13 @@ import java.util.List;
  *   - The auto calls update() on every loop from START on. It reads the Limelight, aims the turret, sets
  *     the light and sets the spin motor's speed, like one pass of the TeleOp's loop.
  *   - No "Row check" on the Driver Hub. Use the TeleOp for that.
- *   - setFixedRpm() makes the spin motor always run at one speed instead of the table's.
+ *
+ * The spin motor's speed is the auto RPM, the same as the TeleOp's: from the floor distance
+ * (ShooterRpmTable.autoRpmForFloorDistance: 3700 RPM at 130 cm, 6 RPM more per cm farther and 6 less per
+ * cm closer), and DEFAULT_RPM (3700) until the Limelight has measured a distance.
+ *
+ * The Limelight starts at INIT (new TagLockAndAutoRpm) and never holds up INIT or START (see
+ * LimelightLink). Call readCameraOnly() in the Init loop so it keeps an eye on the Limelight.
  *
  * Robot Configuration (the same names as the TeleOp): Limelight 3A "limelight", turret servo "camServo",
  * goBILDA 6000 RPM motor "spinMotor", and the optional RGB light "rgbLight".
@@ -56,7 +63,6 @@ public class TagLockAndAutoRpm {
     // PART A: AprilTag (same as the TeleOp)
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
-    private static final int LIMELIGHT_POLL_HZ = 50;          // results asked for per second (SDK default 100)
     private static final int[] TARGET_TAG_IDS = { 30, 31, 32, 33, 34, 35, 36, 37 };   // the tags this program looks for
 
     // =========================
@@ -81,9 +87,6 @@ public class TagLockAndAutoRpm {
 
     // Which way the Limelight's 3D data counts sideways (see the TeleOp)
     private static final boolean TAG_X_POINTS_RIGHT = true;
-
-    // A result older than this means the Limelight has stopped sending data
-    private static final long MAX_RESULT_AGE_MS = 250;
 
     // =========================
     // PART A: Camera servo (same as the TeleOp)
@@ -144,8 +147,9 @@ public class TagLockAndAutoRpm {
     // =========================
     private static final double TICKS_PER_REV = 28.0;
     private static final double MAX_RPM = 6000.0;
-    // Speed used before the camera has measured a distance to a tag
-    private static final double DEFAULT_RPM = 2500.0;
+    // Speed used before the camera has measured a distance to a tag (no Limelight, or no tag seen yet).
+    // Shared by all the shooting programs: change it in ShooterRpmTable.
+    private static final double DEFAULT_RPM = ShooterRpmTable.DEFAULT_RPM;
     // Flip to REVERSE if the motor spins the wrong way
     private static final DcMotorSimple.Direction MOTOR_DIRECTION = DcMotorSimple.Direction.FORWARD;
 
@@ -153,13 +157,8 @@ public class TagLockAndAutoRpm {
     // RoadRunnerExampleAuto's spin motor)
     private static final double AT_SPEED_TOLERANCE_RPM = 100.0;
 
-    // =========================
-    // PART B: Built-in DISTANCE -> RPM table, the same as the TeleOp's. THE RPM NUMBERS ARE
-    // PLACEHOLDERS. Like in the TeleOp, it's only used if there is no table saved on the Robot
-    // Controller (/sdcard/FIRST/settings/shooter_rpm_table.csv, see ShooterRpmTable).
-    // =========================
-    private static final double[] TABLE_DISTANCE_IN = {   24,   36,   48,   60,   72,   96,  120,  144,  168 };
-    private static final double[] TABLE_RPM         = { 2500, 2800, 3100, 3400, 3700, 4300, 4900, 5500, 6000 };
+    // The speed for a distance comes from ShooterRpmTable.autoRpmForFloorDistance() (the same as the
+    // TeleOp): 3700 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer.
 
     private static final double DISTANCE_SMOOTHING = 0.3;
     private static final double MIN_VALID_DISTANCE_IN = 2.0;
@@ -168,7 +167,7 @@ public class TagLockAndAutoRpm {
     // =========================
     // Hardware
     // =========================
-    private final Limelight3A limelight;
+    private final LimelightLink limelight;           // the Limelight (see LimelightLink)
     private final Servo camServo;
     private final Servo light;                        // RGB indicator light, or null if not configured
     private final DcMotorEx motor;
@@ -214,23 +213,21 @@ public class TagLockAndAutoRpm {
     // =========================
     // PART B state
     // =========================
-    private enum MotorMode { WAITING_FOR_TAG, AUTO, HOLDING, FIXED, STOPPED }
+    private enum MotorMode { WAITING_FOR_TAG, AUTO, HOLDING, STOPPED }
 
     private MotorMode motorMode = MotorMode.STOPPED;
     private double targetRpm = DEFAULT_RPM;
-    private double fixedRpm = 0.0;   // more than 0: setFixedRpm() was called, so always spin at this speed
 
     private boolean haveDistance = false;
     private double smoothedDistanceIn = 0.0;
     private double rawDistanceIn = 0.0;
     private boolean noDataFromTag = false;
 
-    private final ShooterRpmTable table;
-    private final boolean tableFromFile;
-
-    /** Sets everything up like the TeleOp's Init: the turret goes to its start position, the motor and light are off. */
+    /**
+     * Sets everything up like the TeleOp's Init: the turret goes to its start position, the motor and
+     * light are off, and the Limelight starts (without waiting for it).
+     */
     public TagLockAndAutoRpm(HardwareMap hardwareMap) {
-        limelight = hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME);
         camServo = hardwareMap.get(Servo.class, CAM_SERVO_NAME);
         motor = hardwareMap.get(DcMotorEx.class, MOTOR_NAME);
 
@@ -248,36 +245,25 @@ public class TagLockAndAutoRpm {
         light = hardwareMap.tryGet(Servo.class, LIGHT_NAME);
         setLight(RgbIndicatorLight.OFF);
 
-        // Use the table saved on the Robot Controller if there is one, else the built-in one
-        ShooterRpmTable saved = ShooterRpmTable.loadOrNull();
-        tableFromFile = saved != null;
-        table = tableFromFile ? saved : new ShooterRpmTable(TABLE_DISTANCE_IN, TABLE_RPM);
+        // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
+        // starts when it's ready, and START works either way (see LimelightLink).
+        limelight = new LimelightLink(hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
     }
 
     /**
-     * Asks the Limelight to switch to the AprilTag pipeline. It takes a while to boot: call this until it
-     * returns true, then call startLimelight().
-     */
-    public boolean limelightReady() {
-        return limelight.pipelineSwitch(PIPELINE_INDEX);
-    }
-
-    /** Starts the Limelight. Without this, it never sends any data. */
-    public void startLimelight() {
-        // 50 results a second instead of the SDK's 100, the same as the TeleOps: lighter on the
-        // Control Hub's USB and processor
-        limelight.setPollRateHz(LIMELIGHT_POLL_HZ);
-        limelight.start();
-    }
-
-    /**
-     * Before START: reads which tags the camera sees, for tagIdsInView(). It doesn't move anything or
-     * start the tag lock: that starts with the first update(), like the TeleOp's starts at Play.
+     * Before START: reads which tags the camera sees, for tagIdsInView() and limelightStatus(). Call it on
+     * every Init loop. It doesn't move anything or start the tag lock: that starts with the first update(),
+     * like the TeleOp's starts at Play.
      */
     public void readCameraOnly() {
-        LLResult result = limelight.getLatestResult();
-        limelightHasData = result != null && result.getStaleness() <= MAX_RESULT_AGE_MS;
+        LLResult result = limelight.read();   // null while the Limelight isn't sending data
+        limelightHasData = result != null;
         tagsInView = limelightHasData ? result.getFiducialResults() : null;
+    }
+
+    /** Is the Limelight sending data, and how many dropouts so far, for the Driver Hub. */
+    public String limelightStatus() {
+        return limelight.statusText();
     }
 
     /**
@@ -345,18 +331,9 @@ public class TagLockAndAutoRpm {
         onlyLastTag = NO_TAG;
     }
 
-    /** Starts the spin motor, like LT. Its speed comes from the table from the next update() on. */
+    /** Starts the spin motor, like LT. Its speed comes from the distance from the next update() on. */
     public void spinOn() {
         if (motorMode == MotorMode.STOPPED) motorMode = MotorMode.WAITING_FOR_TAG;
-    }
-
-    /**
-     * From now on the spin motor always runs at this speed while it's on, instead of the speed from the
-     * DISTANCE -> RPM table. The distance is still measured and shown. Only autos that call this are
-     * changed: the TeleOp and the other autos keep using the table.
-     */
-    public void setFixedRpm(double rpm) {
-        fixedRpm = rpm;
     }
 
     /** Stops the spin motor, like LB. It coasts down. */
@@ -392,6 +369,7 @@ public class TagLockAndAutoRpm {
 
     /** Adds what the turret and the spin motor are doing to the Driver Hub (call telemetry.update() after). */
     public void addTelemetry(Telemetry telemetry) {
+        telemetry.addData("Limelight", limelight.statusText());
         switch (section) {
             case SEARCH: telemetry.addData("Turret", "1 - SEARCHING for AprilTag 30-37"); break;
             case ALIGN:  telemetry.addData("Turret", "2 - ALIGNING on %s", followedText()); break;
@@ -405,20 +383,19 @@ public class TagLockAndAutoRpm {
         telemetry.addData("Light", light == null ? "none" : RgbIndicatorLight.name(lightShowing));
 
         if (rawDistanceIn > 0.0) {
-            telemetry.addData("Floor distance", "%.1f in (smoothed %.1f in)", rawDistanceIn, smoothedDistanceIn);
+            telemetry.addData("Floor distance", "%.0f cm (smoothed %.0f cm)",
+                    rawDistanceIn * ShooterRpmTable.CM_PER_INCH, smoothedDistanceIn * ShooterRpmTable.CM_PER_INCH);
         } else if (noDataFromTag) {
             telemetry.addData("Floor distance", "CAN'T MEASURE: " + ShooterRpmTable.noDistanceHelp());
         } else if (haveDistance) {
-            telemetry.addData("Floor distance", "tag not in view (last %.1f in)", smoothedDistanceIn);
+            telemetry.addData("Floor distance", "tag not in view (last %.0f cm)", smoothedDistanceIn * ShooterRpmTable.CM_PER_INCH);
         } else {
             telemetry.addData("Floor distance", "no tag seen yet");
         }
-        telemetry.addData("Table", tableFromFile ? "saved on the Robot Controller" : "built-in PLACEHOLDER table");
         switch (motorMode) {
-            case WAITING_FOR_TAG: telemetry.addData("Spin motor", "DEFAULT %.0f RPM until a tag is seen", DEFAULT_RPM); break;
-            case AUTO:            telemetry.addData("Spin motor", "AUTO from distance"); break;
+            case WAITING_FOR_TAG: telemetry.addData("Spin motor", "DEFAULT %.0f RPM until the Limelight measures a distance", DEFAULT_RPM); break;
+            case AUTO:            telemetry.addData("Spin motor", "AUTO from distance (%s)", ShooterRpmTable.autoRpmRuleText()); break;
             case HOLDING:         telemetry.addData("Spin motor", "HOLDING the speed for the last distance measured"); break;
-            case FIXED:           telemetry.addData("Spin motor", "FIXED %.0f RPM (set by the auto)", fixedRpm); break;
             case STOPPED:         telemetry.addData("Spin motor", "STOPPED"); break;
         }
         telemetry.addData("Spin RPM", "%.0f (target %.0f)", actualRpm(),
@@ -438,17 +415,13 @@ public class TagLockAndAutoRpm {
         measureDistance();
 
         if (motorMode != MotorMode.STOPPED) {
-            if (fixedRpm > 0.0) {
-                // setFixedRpm(): the same speed whatever the distance
-                targetRpm = Range.clip(fixedRpm, 0.0, MAX_RPM);
-                motorMode = MotorMode.FIXED;
-            } else if (haveDistance) {
-                // Speed from the table. With no distance this loop (tag out of view), this is the
+            if (haveDistance) {
+                // Speed from the distance. With no distance this loop (tag out of view), this is the
                 // speed for the last distance measured, so the motor keeps its speed.
-                targetRpm = Range.clip(table.rpmFor(smoothedDistanceIn), 0.0, MAX_RPM);
+                targetRpm = Range.clip(ShooterRpmTable.autoRpmForFloorDistance(smoothedDistanceIn), 0.0, MAX_RPM);
                 motorMode = (rawDistanceIn > 0.0) ? MotorMode.AUTO : MotorMode.HOLDING;
             } else {
-                // No distance measured yet since START
+                // No distance measured yet since START (no Limelight, or no tag seen yet)
                 motorMode = MotorMode.WAITING_FOR_TAG;
                 targetRpm = DEFAULT_RPM;
             }
@@ -497,8 +470,8 @@ public class TagLockAndAutoRpm {
     // PART A - reading the camera (the TeleOp's lookForTag(), without the Row check)
     // =====================================================================================
     private void lookForTag() {
-        LLResult result = limelight.getLatestResult();
-        limelightHasData = result != null && result.getStaleness() <= MAX_RESULT_AGE_MS;
+        LLResult result = limelight.read();   // null while the Limelight isn't sending data
+        limelightHasData = result != null;
 
         tagsInView = limelightHasData ? result.getFiducialResults() : null;
         tag = findTag(tagsInView);

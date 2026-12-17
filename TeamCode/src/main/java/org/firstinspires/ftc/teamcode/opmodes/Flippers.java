@@ -6,7 +6,7 @@ import com.qualcomm.robotcore.util.Range;
 
 /**
  * The two flipper servos, "flipperLeft" and "flipperRight", and their settings. The auto
- * (redAllianceAndWeAreBetterTeamSoYeah) and OB TeleOp Consolidated (its X button) both use this
+ * (redAllianceAndWeAreBetterTeamSoYeah) and OB TeleOp Consolidated (X flips them up and down) both use this
  * class, so the positions are set once, here.
  *   flip UP:   both servos at their UP (init) positions.
  *   flip DOWN: both FLIP_DOWN_DEG (90) down from their UP positions.

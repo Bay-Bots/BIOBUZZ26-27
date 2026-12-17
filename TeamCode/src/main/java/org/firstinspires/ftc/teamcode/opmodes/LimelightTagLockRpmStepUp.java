@@ -47,16 +47,16 @@ import java.util.List;
  *   in the Robot Configuration, the program runs the same and the Driver Station says so.
  *
  * PART B - MOTOR RPM STEP UP (gamepad1) for a goBILDA 6000 RPM (5203 Yellow Jacket, 1:1) motor
- *   When you press PLAY the motor spins up to 2500 RPM. Speed is closed-loop (setVelocity),
+ *   When you press PLAY the motor spins up to START_RPM (3700). Speed is closed-loop (setVelocity),
  *   so it holds RPM under load. One step per press; holding a button does not keep stepping.
  *     - A:               +100 RPM (caps at 6000 RPM)
  *     - B:               -100 RPM (bottoms out at 100 RPM; use Dpad down to fully stop)
  *     - Dpad down:       STOP (motor coasts down)
- *     - A while stopped: restart at 2500 RPM
+ *     - A while stopped: restart at START_RPM (3700)
  *   The Driver Station also shows the floor distance to the tag, measured the same way as in
- *   "Limelight Tag Lock + Auto RPM" (see ShooterRpmTable). It does not change the speed. To fill
- *   in the auto RPM programs' DISTANCE -> RPM table: at each distance, step the RPM until the
- *   shots land, then write down the floor distance and the target RPM.
+ *   "Limelight Tag Lock + Auto RPM" (see ShooterRpmTable). It does not change the speed. To check
+ *   the auto RPM rule (3700 RPM at 130 cm, +-6 RPM per cm, in ShooterRpmTable): at a few distances,
+ *   step the RPM until the shots land, then compare with the rule.
  *
  * PART C - INTAKE (gamepad1), two motors that always get the same power
  *     - Right trigger (RT), hold:  run the intake
@@ -105,11 +105,8 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     // PART A: AprilTag
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
-    private static final int LIMELIGHT_POLL_HZ = 50;          // results asked for per second (SDK default 100)
     private static final int[] TARGET_TAG_IDS = { 34, 35, 36, 37 };   // the tags this program looks for
 
-    // A result older than this means the Limelight has stopped sending data
-    private static final long MAX_RESULT_AGE_MS = 250;
 
     // =========================
     // PART A: Camera servo THESE NEED TO BE MODIFIED SO YOU DONT BREAK THE WHOLE THING
@@ -200,7 +197,7 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     // goBILDA 6000 RPM Yellow Jacket: 28 encoder ticks per output shaft revolution (1:1 gearbox)
     private static final double TICKS_PER_REV = 28.0;
 
-    private static final double START_RPM = 2500.0;
+    private static final double START_RPM = ShooterRpmTable.DEFAULT_RPM;   // 3700: shared by all the shooting programs
     private static final double STEP_RPM  = 100.0;
     private static final double MIN_RPM   = 100.0;  // lowest B can step down to while running
     private static final double MAX_RPM   = 6000.0;
@@ -241,7 +238,7 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     // =========================
     // Hardware
     // =========================
-    private Limelight3A limelight;
+    private LimelightLink limelight;                  // the Limelight (see LimelightLink)
     private Servo camServo;
     private Servo light;                              // RGB indicator light, or null if not configured
     private DcMotorEx motor;
@@ -300,7 +297,6 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
 
     @Override
     public void runOpMode() {
-        limelight = hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME);
         camServo = hardwareMap.get(Servo.class, CAM_SERVO_NAME);
         motor = hardwareMap.get(DcMotorEx.class, MOTOR_NAME);
 
@@ -335,28 +331,21 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
         // smooth to read and is much lighter on the Control Hub's Wi-Fi.
         telemetry.setMsTransmissionInterval(50);
 
-        // The Limelight takes a while to boot, so keep asking until it switches pipelines
-        while (opModeInInit() && !limelight.pipelineSwitch(PIPELINE_INDEX)) {
-            telemetry.addData("Status", "Waiting for the Limelight to respond");
+        // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
+        // starts when it's ready, and Play works either way (see LimelightLink).
+        limelight = new LimelightLink(hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
+
+        // Until Play: show whether the Limelight is sending data. Nothing moves until Play.
+        while (opModeInInit()) {
+            limelight.read();
+            telemetry.addData("Status", "Ready. Press Play to search for AprilTag %s", targetIdsText());
+            telemetry.addData("Limelight", limelight.statusText());
+            telemetry.addData("Light", lightText());
+            telemetry.addLine(String.format("Motor starts at %.0f RPM on Play", START_RPM));
+            telemetry.addLine(BUTTONS_TEXT);
             telemetry.update();
-            sleep(500);
+            sleep(50);
         }
-
-        // How often the SDK asks the Limelight for a new result over USB. The SDK's default is 100 times
-        // a second, each one a new connection over the Limelight's USB cable. 50 is lighter on the
-        // Control Hub's USB and processor, and the turret still gets a new result every 20 ms.
-        limelight.setPollRateHz(LIMELIGHT_POLL_HZ);
-
-        // Without start(), getLatestResult() always returns null
-        limelight.start();
-
-        telemetry.addData("Status", "Ready. Press Play to search for AprilTag %s", targetIdsText());
-        telemetry.addData("Light", lightText());
-        telemetry.addLine("Motor starts at 2500 RPM on Play");
-        telemetry.addLine(BUTTONS_TEXT);
-        telemetry.update();
-
-        waitForStart();
         loopTimer.reset();
 
         // Motor starts at START_RPM. Don't count a button that was already held when Play was pressed.
@@ -421,7 +410,7 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
 
     // =====================================================================================
     // PART B - MOTOR RPM STEP UP
-    // A: +100 RPM, B: -100 RPM, Dpad down: stop, A while stopped: restart at 2500 RPM.
+    // A: +100 RPM, B: -100 RPM, Dpad down: stop, A while stopped: restart at START_RPM.
     // =====================================================================================
     private void updateMotor() {
         // Edge detection: only step on the moment a button goes from released -> pressed
@@ -458,7 +447,7 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     /**
      * Reads the floor distance to the tag being tracked, in inches, into rawDistanceIn (0 if
      * there is no good reading this loop), and updates the smoothed distance. The same
-     * measurement as LimelightTagLockAutoRpm, so the distances shown here match its table.
+     * measurement as LimelightTagLockAutoRpm, so the distances shown here match its auto RPM.
      */
     private void measureDistance() {
         rawDistanceIn = 0.0;
@@ -589,8 +578,8 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
 
     /** Reads the newest Limelight result and picks out the tag the current section wants. */
     private void lookForTag() {
-        LLResult result = limelight.getLatestResult();
-        limelightHasData = result != null && result.getStaleness() <= MAX_RESULT_AGE_MS;
+        LLResult result = limelight.read();   // null while the Limelight isn't sending data
+        limelightHasData = result != null;
 
         tag = limelightHasData ? findTag(result.getFiducialResults()) : null;
         if (tag == null) return;
@@ -758,6 +747,7 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     // Telemetry (all parts)
     // =====================================================================================
     private void showTelemetry() {
+        telemetry.addData("Limelight", limelight.statusText());
         // PART A: Limelight
         switch (section) {
             case SEARCH:
@@ -787,19 +777,20 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
 
         telemetry.addLine();
         if (rawDistanceIn > 0.0) {
-            telemetry.addData("Floor distance", "%.1f in (smoothed %.1f in)", rawDistanceIn, smoothedDistanceIn);
+            telemetry.addData("Floor distance", "%.1f in = %.0f cm (smoothed %.0f cm)", rawDistanceIn,
+                    rawDistanceIn * ShooterRpmTable.CM_PER_INCH, smoothedDistanceIn * ShooterRpmTable.CM_PER_INCH);
             telemetry.addData("Measured with", distanceSource == ShooterRpmTable.DistanceSource.TAG_3D
                     ? "Limelight 3D data"
                     : String.format("ty estimate (ty %.1f deg, no 3D data from Limelight)", lastTyDeg));
         } else if (noDataFromTag) {
             telemetry.addData("Floor distance", "CAN'T MEASURE: " + ShooterRpmTable.noDistanceHelp());
         } else if (haveDistance) {
-            telemetry.addData("Floor distance", "tag not in view (last %.1f in)", smoothedDistanceIn);
+            telemetry.addData("Floor distance", "tag not in view (last %.0f cm)", smoothedDistanceIn * ShooterRpmTable.CM_PER_INCH);
         } else {
             telemetry.addData("Floor distance", "no tag seen yet");
         }
 
-        telemetry.addData("Motor", motorStopped ? "STOPPED (press A to restart at 2500)" : "RUNNING");
+        telemetry.addData("Motor", motorStopped ? String.format("STOPPED (press A to restart at %.0f)", START_RPM) : "RUNNING");
         telemetry.addData("Target RPM", "%.0f", motorStopped ? 0.0 : targetRpm);
         telemetry.addData("Actual RPM", "%.0f", actualRpm);
         if (!motorStopped && targetRpm >= MAX_RPM) telemetry.addLine("At max (6000 RPM)");
