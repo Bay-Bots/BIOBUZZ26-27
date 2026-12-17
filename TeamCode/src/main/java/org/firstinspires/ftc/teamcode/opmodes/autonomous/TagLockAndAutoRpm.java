@@ -30,6 +30,7 @@ import java.util.List;
  * This is a COPY of the TeleOp's code, with the same settings, so in an auto the turret aims and the spin
  * motor picks its speed exactly like in the TeleOp. The TeleOp doesn't use this class: changing a setting
  * in the TeleOp does not change it here, and the other way around. If you change one, change both.
+ * (Except DEFAULT_RPM and the auto RPM rule: those are in ShooterRpmTable and shared.)
  * (How the tag lock and the auto RPM work, and how to tune them: see the TeleOp and
  * LimelightTagLockAutoRpm.)
  *
@@ -247,7 +248,7 @@ public class TagLockAndAutoRpm {
 
         // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
         // starts when it's ready, and START works either way (see LimelightLink).
-        limelight = new LimelightLink(hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
+        limelight = new LimelightLink(hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
     }
 
     /**
@@ -413,6 +414,10 @@ public class TagLockAndAutoRpm {
     private void updateMotor() {
         // Measure the distance every loop (even while stopped), so the motor starts at the right speed
         measureDistance();
+
+        // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
+        // distance and go back to DEFAULT_RPM (3700). A shorter dropout keeps the speed.
+        if (limelight.isLost()) haveDistance = false;
 
         if (motorMode != MotorMode.STOPPED) {
             if (haveDistance) {

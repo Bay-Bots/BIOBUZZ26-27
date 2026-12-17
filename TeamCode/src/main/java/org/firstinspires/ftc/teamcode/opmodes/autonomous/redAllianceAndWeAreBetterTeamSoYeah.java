@@ -41,8 +41,8 @@ import java.util.Locale;
  *       motor and the intake stop.
  *   4.  It splines to the second spot (-53.7, -23), through (0, -39) under the center structure.
  *   5.  emptyFlower(): flippers DOWN, backs up a little, waits until the flippers are all the way
- *       down, drives forward into the flower on the -x wall at SLAM_POWER, and runs the intake for
- *       5 seconds. Then the flippers go back UP.
+ *       down, drives forward into the flower on the -x wall at SLAM_POWER (0.5) for SLAM_TIME_SEC (1 s),
+ *       and runs the intake for 5 seconds. Then the flippers go back UP.
  *   6.  getSecondSide(): the Limelight looks for up to 2 seconds. Any tag 30-33 = UP, otherwise DOWN.
  *   7-9. If UP: shootAllBalls() again (aim, wait for locked + up to speed, shoot).
  *   10. It splines to the third spot (-47.1, -57.6), and keeps aiming until the end.
@@ -114,7 +114,9 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     // Drive power for the slam (1 = full). It was 1.0, which hit the flower too fast. Raise it if the
     // flower doesn't empty, lower it if it still hits too hard.
     private static final double SLAM_POWER = 0.5;
-    private static final double SLAM_TIME_SEC = 0.5;      // how long it drives forward for the slam
+    // How long it drives forward for the slam. At 0.5 power it reaches the flower in about half a
+    // second; the rest of the time it pushes gently against it.
+    private static final double SLAM_TIME_SEC = 1.0;
 
     // The flippers: two servos, "flipperLeft" and "flipperRight" in the Robot Configuration.
     //   flip UP:   both at their UP (init) positions. They go there at INIT.
@@ -340,6 +342,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         }
 
         // 4) Slam forward into the flower
+        if (!opModeIsActive()) return;
         step = "emptyFlower(): slamming forward";
         drive.setDrivePowers(new PoseVelocity2d(new Vector2d(SLAM_POWER, 0.0), 0.0));
         timer.reset();

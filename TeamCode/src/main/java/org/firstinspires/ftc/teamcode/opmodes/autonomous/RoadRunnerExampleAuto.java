@@ -112,7 +112,8 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
                 .build();
         // =============================== PATH END ===============================
 
-        // Until START: show what the camera sees. Nothing moves until START. The Limelight started in
+        // Until START: show what the camera sees. Only the turret moved (to its start position); the rest
+        // waits for START. The Limelight started in
         // new TagLockAndAutoRpm() and never holds up INIT or START (see LimelightLink).
         while (opModeInInit()) {
             aim.readCameraOnly();

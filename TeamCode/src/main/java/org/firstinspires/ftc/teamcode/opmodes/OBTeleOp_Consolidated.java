@@ -377,7 +377,6 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private ShooterRpmTable.DistanceSource distanceSource = ShooterRpmTable.DistanceSource.NONE;
     private double lastTyDeg = 0.0;          // ty of the tag this loop, for the Driver Station
 
-
     @Override
     public void runOpMode() {
         // DRIVE
@@ -425,9 +424,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
         // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
         // starts when it's ready, and Play works either way (see LimelightLink).
-        limelight = new LimelightLink(hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
+        limelight = new LimelightLink(hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
 
-        // Until Play: show whether the Limelight is sending data. Nothing moves until Play.
+        // Until Play: show whether the Limelight is sending data. The turret and the flippers already went
+        // to their start positions above; everything else (search, motor, drive, intake) waits for Play.
         while (opModeInInit()) {
             limelight.read();
             telemetry.addData("Status", "Ready. Press Play to drive. LT starts the motor spin.");
@@ -670,6 +670,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         // and so the motor starts at the right speed when LT is pressed
         measureDistance();
 
+        // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
+        // distance and go back to DEFAULT_RPM (3700). A shorter dropout keeps the speed.
+        if (limelight.isLost()) haveDistance = false;
+
         // Edge detection: only react on the moment LT goes from let go -> pressed
         boolean start = spinStartHeld();
         boolean startPressed = start && !prevSpinStart;
@@ -872,8 +876,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         sinceTagSeen.reset();
         checkRow(tagsInView);
 
-        // The SDK reads the Limelight more often than the camera takes pictures, so the same frame
-        // can come back several times. Add each camera frame to the vibration filter only once.
+        // The SDK can read the Limelight more often than the camera takes pictures, so the same frame
+        // can come back more than once. Add each camera frame to the vibration filter only once.
         // (A timestamp of 0 means the Limelight did not send one: then every reading counts.)
         double frameTime = result.getTimestamp();
         if (frameTime == 0 || frameTime != lastFrameTime) addToFilter(aimTx);
@@ -1260,7 +1264,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
         switch (motorMode) {
             case WAITING_FOR_TAG: telemetry.addData("Motor", "DEFAULT %.0f RPM until the Limelight measures a distance", DEFAULT_RPM); break;
-            case AUTO:            telemetry.addData("Motor", "AUTO from distance"); break;
+            case AUTO:            telemetry.addData("Motor", ShooterRpmTable.autoRpmForFloorDistance(smoothedDistanceIn) > MAX_RPM
+                                          ? String.format("AUTO from distance (capped at %.0f RPM)", MAX_RPM) : "AUTO from distance"); break;
             case HOLDING:         telemetry.addData("Motor", "HOLDING the speed for the last distance measured"); break;
             case STOPPED:         telemetry.addData("Motor", "STOPPED (press LT to start)"); break;
         }

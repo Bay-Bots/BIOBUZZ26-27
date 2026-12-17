@@ -23,7 +23,8 @@ import java.util.List;
  * away the AprilTag is, instead of stepping it up and down by hand.
  *
  * Part A (the camera) is the same as LimelightTagLockRpmStepUp. Part B (the motor) reads the
- * tag's distance from the Limelight and picks the RPM from it (the auto RPM rule in ShooterRpmTable):
+ * tag's distance from the Limelight and sets the RPM from that distance with the auto RPM rule in
+ * ShooterRpmTable:
  *
  * PART A - LIMELIGHT TAG LOCK (automatic, no buttons)
  *   The Limelight 3A is on a turret that a servo turns left and right. It finds AprilTag
@@ -108,7 +109,6 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
     private static final int[] TARGET_TAG_IDS = { 34, 35, 36, 37 };   // the tags this program looks for
-
 
     // =========================
     // PART A: Camera servo THESE NEED TO BE MODIFIED SO YOU DONT BREAK THE WHOLE THING
@@ -296,9 +296,10 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
         // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
         // starts when it's ready, and Play works either way (see LimelightLink).
-        limelight = new LimelightLink(hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
+        limelight = new LimelightLink(hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
 
-        // Until Play: show whether the Limelight is sending data. Nothing moves until Play.
+        // Until Play: show whether the Limelight is sending data. The turret already went to its start
+        // position above; everything else (search, motor) waits for Play.
         while (opModeInInit()) {
             limelight.read();
             telemetry.addData("Status", "Ready. Press Play to search for AprilTag %s", targetIdsText());
@@ -353,6 +354,10 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
     private void updateMotor() {
         // Measure the distance every loop (even while stopped) so the Driver Station shows it
         measureDistance();
+
+        // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
+        // distance and go back to DEFAULT_RPM (3700). A shorter dropout keeps the speed.
+        if (limelight.isLost()) haveDistance = false;
 
         // Edge detection: only react on the moment A goes from released -> pressed
         boolean a = gamepad1.a;

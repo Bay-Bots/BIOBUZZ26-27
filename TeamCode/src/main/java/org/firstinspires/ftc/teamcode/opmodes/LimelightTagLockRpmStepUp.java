@@ -107,7 +107,6 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
     private static final int[] TARGET_TAG_IDS = { 34, 35, 36, 37 };   // the tags this program looks for
 
-
     // =========================
     // PART A: Camera servo THESE NEED TO BE MODIFIED SO YOU DONT BREAK THE WHOLE THING
     // =========================
@@ -333,9 +332,10 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
 
         // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
         // starts when it's ready, and Play works either way (see LimelightLink).
-        limelight = new LimelightLink(hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
+        limelight = new LimelightLink(hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
 
-        // Until Play: show whether the Limelight is sending data. Nothing moves until Play.
+        // Until Play: show whether the Limelight is sending data. The turret already went to its start
+        // position above; everything else (search, motor) waits for Play.
         while (opModeInInit()) {
             limelight.read();
             telemetry.addData("Status", "Ready. Press Play to search for AprilTag %s", targetIdsText());

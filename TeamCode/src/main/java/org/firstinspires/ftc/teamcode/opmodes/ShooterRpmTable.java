@@ -17,7 +17,8 @@ import java.util.List;
 import java.util.Locale;
 
 /*
- * The shooter's DISTANCE -> RPM table, and how distance to the AprilTag is measured.
+ * The spin speeds all the shooting programs share (DEFAULT_RPM and the auto RPM rule), how distance to
+ * the AprilTag is measured, and the old DISTANCE -> RPM table (no longer used by any program).
  * This is not an OpMode. It is shared by the OpModes that measure distance, so they always agree:
  *
  *   - LimelightTagLockRpmStepUp shows the distance while you step the RPM by hand, to find the
@@ -45,7 +46,7 @@ import java.util.Locale;
  *
  * The saved file is /sdcard/FIRST/settings/shooter_rpm_table.csv on the Robot Controller.
  * It is plain text, one point per line: distance in inches, then RPM (for example "48.0,3100").
- * Delete the file to go back to the built-in table in LimelightTagLockAutoRpm.
+ * Nothing reads this file any more: the auto RPM programs use autoRpmForFloorDistance() instead.
  */
 public final class ShooterRpmTable {
 
@@ -189,7 +190,7 @@ public final class ShooterRpmTable {
     /** Writes the table to the file, replacing what was there. */
     public void save() throws IOException {
         StringBuilder text = new StringBuilder();
-        text.append("# Shooter DISTANCE -> RPM table, written by ShooterDistanceTuner\n");
+        text.append("# Shooter DISTANCE -> RPM table (no longer used by the shooting programs)\n");
         text.append("# distance_in,rpm\n");
         for (int i = 0; i < distanceIn.length; i++) {
             text.append(String.format(Locale.US, "%.1f,%.0f%n", distanceIn[i], rpm[i]));
@@ -228,7 +229,7 @@ public final class ShooterRpmTable {
         return new ShooterRpmTable(d, r);
     }
 
-    /** The table as Java code, in case you want to paste it into LimelightTagLockAutoRpm. */
+    /** The table as Java code. (No program uses a table any more: see autoRpmForFloorDistance.) */
     public String toJavaArrays() {
         StringBuilder d = new StringBuilder("TABLE_DISTANCE_IN = { ");
         StringBuilder r = new StringBuilder("TABLE_RPM         = { ");
