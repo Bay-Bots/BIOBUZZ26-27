@@ -62,7 +62,8 @@ import java.util.Locale;
  * (Road Runner), the intake "intakeLeft" + "intakeRight", and, through TagLockAndAutoRpm, the Limelight
  * "limelight", the turret servo "camServo", the spin motor "spinMotor" and the RGB light "rgbLight".
  * Plus the two flipper servos, "flipperLeft" and "flipperRight" (add them to the Robot Configuration).
- * Their settings are in Flippers.java, shared with OB TeleOp Consolidated (X flips them there).
+ * Their UP and DOWN positions are the ones saved with the Flipper Position Setup TeleOp (see Flippers.java),
+ * shared with OB TeleOp Consolidated (X flips them there).
  * During Init, the Driver Hub lists the tags the camera sees. The turret starts aiming at START.
  *
  * Run it only AFTER Road Runner is tuned (see ROADRUNNER_GUIDE.md). It launches anything that is loaded.
@@ -136,10 +137,10 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private static final double SLAM_TIME_SEC = 1.0;
 
     // The flippers: two servos, "flipperLeft" and "flipperRight" in the Robot Configuration.
-    //   flip UP:   both at their UP (init) positions. They go there at INIT.
-    //   flip DOWN: both FLIP_DOWN_DEG (90) down from their UP positions.
-    // Their settings (FLIPPER_LEFT_UP_POS and the rest) are in Flippers.java, shared with OB TeleOp
-    // Consolidated, so they are set once for both.
+    //   flip UP:   both at their UP positions. They go there at INIT.
+    //   flip DOWN: both at their DOWN positions.
+    // Set the four positions with the Flipper Position Setup TeleOp: it saves them on the Control Hub, and
+    // this auto and OB TeleOp Consolidated both read them at INIT (see Flippers.java), so they are set once.
 
     // The longest getSecondSide() looks for tags. It stops early once it sees a tag from the row it's
     // looking for, because the answer is UP then.
@@ -241,6 +242,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
                 telemetry.addLine("!! \"flipperLeft\" and \"flipperRight\" must both be in the Robot");
                 telemetry.addLine("!! Configuration. Missing ones are skipped in emptyFlower().");
             }
+            if (!flippers.allSaved()) telemetry.addLine(flippers.notSavedWarning());
             telemetry.addData("Limelight", aim.limelightStatus());
             telemetry.addData("Limelight sees tags", tagsText(aim.tagIdsInView()));
             telemetry.update();

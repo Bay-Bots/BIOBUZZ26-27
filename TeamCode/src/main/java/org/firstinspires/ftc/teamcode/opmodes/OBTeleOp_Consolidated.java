@@ -94,7 +94,8 @@ import java.util.List;
  *
  * FLIPPERS (X) - each press of X flips both flippers: UP -> DOWN, then DOWN -> UP. That's all X does:
  *   the robot doesn't drive by itself and the intake stays on RT and RB. The flippers start UP at
- *   INIT. The flipper positions are in Flippers.java, shared with the auto.
+ *   INIT. Their UP and DOWN positions are the ones saved with the Flipper Position Setup TeleOp (see
+ *   Flippers.java), shared with the autos.
  *
  * Robot Configuration:
  *   - Drive motors                                 "motorFrontRight", "motorFrontLeft",
@@ -109,7 +110,8 @@ import java.util.List;
  *
  * Before the first run, check:
  *   - the intake motor directions (INTAKE_LEFT_DIRECTION and INTAKE_RIGHT_DIRECTION below)
- *   - the flipper positions in Flippers.java (the auto uses the same ones)
+ *   - the flipper positions: set and save them with the Flipper Position Setup TeleOp (the autos use
+ *     the same ones). Until all four are saved, the INIT screen warns.
  *   - the order of the tags in each row and the space between them (TAG_ROWS and TAG_SPACING_IN
  *     below). The Driver Station's "Row check" line measures both when two tags of a row are in view.
  */
@@ -573,6 +575,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
                 telemetry.addLine("!! \"flipperLeft\" and \"flipperRight\" must both be in the Robot");
                 telemetry.addLine("!! Configuration. X skips the missing ones.");
             }
+            if (!flippers.allSaved()) telemetry.addLine(flippers.notSavedWarning());
             if (camServo == null) {
                 telemetry.addLine("!! NO \"" + CAM_SERVO_NAME + "\" (Servo) IN THE ROBOT CONFIGURATION: the turret can't turn");
             }
@@ -812,6 +815,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private String flipperText() {
         String text = flippers.getFlip() + " (X flips them)";
         if (!flippers.bothConfigured()) text += " (!! a flipper is missing from the Robot Configuration)";
+        if (!flippers.allSaved()) text += " (!! positions not all saved: run Flipper Position Setup)";
         return text;
     }
 

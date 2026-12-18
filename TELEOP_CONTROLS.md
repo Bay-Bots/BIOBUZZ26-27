@@ -14,7 +14,7 @@ It starts on the alliance of the last auto. Until Play the light shows the allia
 | Left stick | drive / strafe |
 | Right stick | turn |
 | B (hold) | fast mode |
-| X | flippers up / down |
+| X | flippers up / down (to the positions saved with Flipper Position Setup) |
 | RT (hold) | intake in |
 | RB (hold) | intake out (wins over RT) |
 | LT | spin motor ON |
@@ -41,6 +41,21 @@ It starts on the alliance of the last auto. Until Play the light shows the allia
 
 ## If the Limelight is down
 The spin motor still spins (3700 RPM, or a preset) and the trim still works. The turret keeps searching (toward the HIVE by odometry when the auto's pose is known, else sweeping). Use gamepad 2 presets or the D-pad trim and aim the robot by eye. If `camServo` is missing from the Robot Configuration the TeleOp still drives and shoots (the Driver Hub says it is missing).
+
+## Setting the flipper positions (Flipper Position Setup)
+Run **Flipper Position Setup** (TeleOp list) once, and again whenever a flipper is rebuilt or a servo is changed. It saves the 4 positions (LEFT UP, LEFT DOWN, RIGHT UP, RIGHT DOWN) on the Control Hub. This TeleOp and every auto read them at INIT, so X flips the flippers to exactly those positions. No code change or deploy is needed, and deploying new code keeps them. Until all 4 are saved, the INIT screen says `!! ... flipper positions aren't saved` and the missing ones use the defaults in `Flippers.java`.
+
+Nothing moves until Play and a stick or X. The first time you move a flipper it goes to its UP position, then moves from there.
+
+| Control (gamepad 1) | Does |
+|---|---|
+| Left stick up / down | move the LEFT flipper (push a little for fine moves) |
+| Right stick up / down | move the RIGHT flipper |
+| D-pad up / down | save where the LEFT flipper is as its UP / DOWN |
+| Y / A | save where the RIGHT flipper is as its UP / DOWN |
+| X | test: flip both to their other saved position (UP / DOWN), like X here |
+
+Each save is written right away (the `Last` line says `SAVED`). The top line says what to do next.
 
 ## Before a match / at the pit
 Run **Limelight Doctor** (TeleOp list). Its top line says what is wrong: no Limelight in the configuration, nothing answering (cable / power / booting), wrong pipeline, data but no tags, or all OK. It also turns the turret (left stick) and spins the motor (Y) to test them alone.
