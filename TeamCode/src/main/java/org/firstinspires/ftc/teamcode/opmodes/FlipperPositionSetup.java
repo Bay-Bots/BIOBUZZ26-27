@@ -24,9 +24,14 @@ import java.util.Locale;
  *   D-pad up / down       save where the LEFT flipper is as its UP / DOWN position
  *   Y / A                 save where the RIGHT flipper is as its UP / DOWN position
  *   X                     test: flip both to their other saved position (UP <-> DOWN), like X in the TeleOp
- *   B (hold 1.5 s)        RESET: forget all 4 saved positions, so every program goes back to the defaults in
- *                         Flippers.java. A hold, not a tap, so a bumped button can't wipe them. The flippers
- *                         don't move.
+ *   B (hold 1.5 s)        RESET EVERYTHING: forget all 4 saved positions (every program goes back to the
+ *                         defaults in Flippers.java) and start this program over, as if it had just been
+ *                         opened. A hold, not a tap, so a bumped button can't wipe them. The flippers don't move.
+ *
+ * A save is refused if it is the same as that flipper's other saved position (UP and DOWN would be equal):
+ * move the flipper with its stick first. The "Sticks" line shows what the sticks read, to check they work.
+ * Moving a flipper by hand doesn't count: a servo can't tell the program where it is, so only the sticks
+ * and X change the number that gets saved.
  *
  * HOW TO
  *   1. INIT, then PLAY.
@@ -148,6 +153,13 @@ public class FlipperPositionSetup extends LinearOpMode {
             last = "NOT SAVED: move the " + side + " flipper first (" + stickName(side) + " or X)";
             return;
         }
+        Flip other = flip == Flip.UP ? Flip.DOWN : Flip.UP;
+        if (flippers.isSaved(side, other) && Math.abs(position[i] - flippers.position(side, other)) < MIN_TRAVEL) {
+            last = String.format(Locale.US, "NOT SAVED: %s %s would be the same as its saved %s (%.3f). Move it with"
+                    + " the %s first and watch its servo number change", side, flip, other,
+                    flippers.position(side, other), stickName(side));
+            return;
+        }
         try {
             flippers.save(side, flip, position[i]);
             // The file keeps 4 decimals: send the servo to exactly what was saved (a tiny change, if any)
@@ -160,7 +172,10 @@ public class FlipperPositionSetup extends LinearOpMode {
         }
     }
 
-    /** B held for RESET_HOLD_SEC: forgets all four saved positions (once per hold). */
+    /**
+     * B held for RESET_HOLD_SEC: RESET EVERYTHING (once per hold). Forgets all four saved positions and starts
+     * this program over: the flippers count as not moved yet, and the sticks go back to the default directions.
+     */
     private void updateReset(boolean held, double now) {
         if (!held) {
             resetHeldSince = Double.NaN;
@@ -171,13 +186,18 @@ public class FlipperPositionSetup extends LinearOpMode {
         if (Double.isNaN(resetHeldSince)) resetHeldSince = now;
         double left = RESET_HOLD_SEC - (now - resetHeldSince);
         if (left > 0.0) {
-            last = String.format(Locale.US, "Keep holding B to RESET all 4 saved positions: %.1f s", left);
+            last = String.format(Locale.US, "Keep holding B to RESET EVERYTHING: %.1f s", left);
             return;
         }
         resetDoneThisHold = true;
         try {
             flippers.clearSaved();
-            last = "RESET: all 4 saved positions forgotten. Every program uses the defaults until you save new ones";
+            for (Side side : Side.values()) {
+                position[side.ordinal()] = Double.NaN;          // not moved yet, as at the start
+                upWay[side.ordinal()] = upWayFor(side);         // nothing saved: the default directions
+            }
+            last = "RESET EVERYTHING: all 4 saved positions forgotten, program started over (flippers not moved)."
+                    + " Every program uses the defaults until you save new ones";
         } catch (Exception e) {
             last = "!! COULDN'T RESET: " + e.getMessage();
         }
@@ -269,6 +289,8 @@ public class FlipperPositionSetup extends LinearOpMode {
                 telemetry.addLine("!! " + side + " UP and DOWN are almost the same: that flipper would barely move");
             }
         }
+        telemetry.addData("Sticks", "left %+.2f   right %+.2f   (push up = +, they should change as you push)",
+                0.0 - gamepad1.left_stick_y, 0.0 - gamepad1.right_stick_y);   // 0.0 - : a released stick shows +0.00, not -0.00
         telemetry.addData("Saved", "%d of 4, on the Control Hub (FIRST/settings/%s)", flippers.savedCount(),
                 Flippers.FILE_NAME);
         if (!flippers.readProblem().isEmpty()) {
@@ -278,7 +300,7 @@ public class FlipperPositionSetup extends LinearOpMode {
         telemetry.addLine("Left stick: move LEFT    D-pad up / down: save LEFT as UP / DOWN");
         telemetry.addLine("Right stick: move RIGHT  Y / A: save RIGHT as UP / DOWN");
         telemetry.addLine("X: flip both to their other saved position (UP <-> DOWN), like X in the TeleOp");
-        telemetry.addLine("Hold B 1.5 s: RESET (forget all 4 saved positions)");
+        telemetry.addLine("Hold B 1.5 s: RESET EVERYTHING (forget all 4 saved positions, start over)");
     }
 
     /** A position for the Driver Hub, and whether it is saved. */

@@ -54,9 +54,11 @@ Nothing moves until Play and a stick or X. The first time you move a flipper it 
 | D-pad up / down | save where the LEFT flipper is as its UP / DOWN |
 | Y / A | save where the RIGHT flipper is as its UP / DOWN |
 | X | test: flip both to their other saved position (UP / DOWN), like X here |
-| B (hold 1.5 s) | RESET: forget all 4 saved positions (every program goes back to the defaults; the flippers don't move) |
+| B (hold 1.5 s) | RESET EVERYTHING: forget all 4 saved positions (every program goes back to the defaults) and start the program over. The flippers don't move |
 
 Each save is written right away (the `Last` line says `SAVED`). The top line says what to do next.
+
+Only the sticks and X change the number that gets saved: moving a flipper by hand doesn't count, because a servo can't report where it is. A save that would make a flipper's UP and DOWN the same is refused. The `Sticks` line shows what the sticks read, so you can check they work.
 
 ## Before a match / at the pit
 Run **Limelight Doctor** (TeleOp list). Its top line says what is wrong: no Limelight in the configuration, nothing answering (cable / power / booting), wrong pipeline, data but no tags, or all OK. It also turns the turret (left stick) and spins the motor (Y) to test them alone.
