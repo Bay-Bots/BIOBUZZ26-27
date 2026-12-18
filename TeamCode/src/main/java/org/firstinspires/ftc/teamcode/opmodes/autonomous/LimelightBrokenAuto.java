@@ -51,10 +51,11 @@ import java.util.Locale;
  * USE IT WHEN THE LIMELIGHT IS BROKEN. It does the same steps as the shooting autos
  * (redAllianceAndWeAreBetterTeamSoYeah / blueAllianceWeAreGoodTeamSoYeah) WITHOUT the Limelight:
  *   - It never touches the Limelight (it doesn't even look it up), so a broken one can't stop it.
- *   - The turret servo "camServo" stays at TURRET_HOLD_POS (0.32, the TeleOp's start position) and
- *     never moves. The whole ROBOT turns instead: the shooter side (the TeleOp FRONT) faces the center of
- *     our alliance's HIVE all the time, while driving, waiting and shooting. Road Runner's Pinpoint
- *     position says where the HIVE is, so no camera is needed.
+ *   - The camera turret "camServo" (it carries only the Limelight) is parked at TURRET_HOLD_POS (0.32,
+ *     where every program starts it) and never moves. The shooter is fixed to the robot, so the whole
+ *     ROBOT turns: the shooter side (the TeleOp FRONT) faces the center of our alliance's HIVE all the
+ *     time, while driving, waiting and shooting. Road Runner's Pinpoint position says where the HIVE is,
+ *     so no camera is needed.
  *   - The spin motor's speed comes from the Pinpoint distance to the CELL it shoots at, through the same
  *     rule as the TeleOp (ShooterRpmTable.autoRpmForFloorDistance: 3700 RPM at 130 cm, 6 RPM per cm).
  *
@@ -64,10 +65,13 @@ import java.util.Locale;
  *      at most), feeds for FEED_TIME_SEC. The robot already faces the HIVE there (within 1 degree).
  *   2. Drives to the second spot (-53.7, -23) through (0, -42), facing the HIVE the whole way.
  *   3. Turns square to the flower on the -x wall (heading -180, like the shooting auto), runs emptyFlower()
- *      (flippers down, back up, slam, intake 5 s, flippers up), then turns to face the HIVE again.
+ *      (flippers down, back up, slam, intake 5 s, flippers up), backs away from the flower so its
+ *      corners clear it, then turns to face the HIVE again.
  *   4. Shoots again only if SHOOT_AT_SECOND_SPOT is true (it is false: see that setting).
  *   5. Drives to the third spot (-44, -56), facing the HIVE, and stays there facing it until the end.
- *   About 20 seconds (26 with SHOOT_AT_SECOND_SPOT), and every wait has a time limit.
+ *   About 24 seconds (26 at most), and every wait has a time limit. With SHOOT_AT_SECOND_SPOT the second
+ *   shot gets whatever time is left before LEAVE_FOR_THIRD_SPOT_BY_SEC, so it parks at about 28 s.
+ *   It always leaves for the third spot (the PARK) by LEAVE_FOR_THIRD_SPOT_BY_SEC (26 s after START).
  *
  * WHY TWO POINTS MOVED from the shooting auto's path: facing the HIVE turns the robot about 45 degrees
  * (corner first) while it passes the HIVE frame and at the end, and a turned 18" robot sticks out 12.7"
@@ -88,18 +92,17 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
     protected abstract boolean isRed();
 
     // =====================================================================================
-    // CHECK THESE TWO ON THE ROBOT BEFORE THE MATCH
+    // CHECK THIS ON THE ROBOT BEFORE THE MATCH
     // =====================================================================================
-    // Which way the shooter fires, compared to Road Runner's heading (the motorFront / intake end).
-    // 180 = the shooter fires out of the other end: the TeleOp FRONT. At START that end faces the HIVE
-    // (the motorFront end is against the wall), and the shooting autos shoot from START without turning
-    // the robot, so 180 is what they do. If the shooter points out the motorFront end at TURRET_HOLD_POS,
-    // make it 0; out of a side, 90 or -90 (90 = to the left of the motorFront end).
+    // Which way the shooter fires, compared to Road Runner's heading (the motorFront / intake end). The
+    // shooter is fixed to the robot; the turret only carries the camera. 180 = it fires out of the other
+    // end: the TeleOp FRONT. At START that end faces the HIVE (the motorFront end is against the wall),
+    // and the shooting autos shoot from START without turning the robot, so 180 is what they do. Out of
+    // the motorFront end would be 0; out of a side, 90 or -90 (90 = to the left of the motorFront end).
     public static final double SHOOTER_FACING_OFFSET_DEG = 180.0;
-    // Where the turret servo stays the whole auto. 0.32 is where every turret program starts (the
-    // TeleOp's SERVO_START_POS), so this is the turret position the shooting autos fire from at START.
-    // At INIT, look: the shooter must point the way SHOOTER_FACING_OFFSET_DEG says. Each 0.1 of servo
-    // position turns the turret about 55 degrees.
+    // Where the camera turret's servo is parked the whole auto: 0.32, the same INIT position as every
+    // other program (the TeleOp's SERVO_START_POS). The turret only carries the Limelight, so this
+    // doesn't change where the shots go.
     private static final double TURRET_HOLD_POS = 0.32;
 
     // =====================================================================================
@@ -121,6 +124,10 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
     // "Facing the HIVE" = within this many degrees. If the robot is farther off than this at a stop, it
     // turns in place first.
     private static final double FACE_TOLERANCE_DEG = 2.0;
+    // AUTO is 30 s and the drive to the third spot (the PARK) takes about 2.5 s. The robot always leaves
+    // for it by this many seconds after START: a shot's aim wait and feeding are cut short if they would
+    // run past it (only possible with SHOOT_AT_SECOND_SPOT).
+    private static final double LEAVE_FOR_THIRD_SPOT_BY_SEC = 26.0;
 
     // =====================================================================================
     // emptyFlower() at the second spot (the same numbers as the shooting autos)
@@ -132,13 +139,18 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
     private static final double FLIPPER_DOWN_SEC = 0.75;
     private static final double SLAM_POWER = 0.5;
     private static final double SLAM_TIME_SEC = 1.0;
+    // After emptyFlower() it backs this far away from the flower (BACK_UP_MAX_SEC at most), so its corners
+    // clear the flower while it turns to face the HIVE.
+    private static final double TURN_CLEARANCE_IN = 4.0;
 
     // =====================================================================================
     // Driving
     // =====================================================================================
     // Paths run at this fraction of Road Runner's top wheel speed: turning to face the HIVE while
-    // driving needs some wheel speed too. 1.0 = full speed.
-    private static final double PATH_SPEED_FRACTION = 0.8;
+    // driving needs some wheel speed too: at 0.8, facing the HIVE while passing under its frame asked the
+    // wheels for about 60 in/s, past Road Runner's 50 (the motors saturate and the robot falls behind the
+    // path). At 0.7 it's about 52. 1.0 = full speed.
+    private static final double PATH_SPEED_FRACTION = 0.7;
     // Safety limits: a path or a turn is stopped after this long, whatever happens.
     private static final double MAX_PATH_SEC = 10.0;
     private static final double MAX_TURN_SEC = 3.0;
@@ -199,6 +211,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
     private double targetRpm = 0.0;
     private double lastSentRpm = -1.0;
     private String step = "";
+    private final ElapsedTime autoTimer = new ElapsedTime();   // reset at START: AUTO's 30 s
 
     @Override
     public void runOpMode() {
@@ -262,8 +275,8 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
                     startPose.position.x, startPose.position.y, red ? "+x" : "-x"));
             telemetry.addLine(String.format(Locale.US, "motorFront end (the BACK in TeleOp) against the %s wall?",
                     red ? "+x" : "-x"));
-            telemetry.addLine(String.format(Locale.US, "Turret held at %.2f: the shooter must point %s.",
-                    TURRET_HOLD_POS, shooterDirectionText()));
+            telemetry.addLine("The shooter (fixed to the robot) fires " + shooterDirectionText() + ":");
+            telemetry.addLine("the robot turns so that side faces the HIVE. Camera turret parked, not used.");
             addInitPoseCheck();
             if (turretServo == null) telemetry.addLine("!! No \"" + TURRET_SERVO_NAME + "\" in the Robot Configuration.");
             if (spinMotor == null) telemetry.addLine("!! No \"" + SPIN_MOTOR_NAME + "\": it will drive and park, no shots.");
@@ -277,6 +290,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
             stopEverything();
             return;
         }
+        autoTimer.reset();   // AUTO's 30 s start now
 
         // 1) Shoot the preloads from START into the START-side CELL (UP at the start of the match).
         shootAllBalls("First shot", startCell);
@@ -284,9 +298,11 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
         // 2) To the second spot, facing the HIVE the whole way.
         followPath("Driving to the second spot (facing the HIVE)", toSecondSpot);
 
-        // 3) Square up to the flower, empty it, then face the HIVE again.
+        // 3) Square up to the flower, empty it, back away from it (so the corners clear it while
+        //    turning), then face the HIVE again.
         turnTo("Squaring up to the flower", Math.toRadians(fieldHeadingDeg(FLOWER_HEADING_DEG)));
         emptyFlower();
+        backAwayFromFlower();
         turnTo("Turning to face the HIVE", faceHiveHeading(currentPosition()));
 
         // 4) Shoot again only if SHOOT_AT_SECOND_SPOT (no camera to check the CELL; see that setting).
@@ -329,7 +345,8 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
         // 2) Wait for the speed
         step = name + ": waiting for the spin motor";
         ElapsedTime timer = new ElapsedTime();
-        while (opModeIsActive() && !(spinAtSpeed() && facingHive()) && timer.seconds() < MAX_AIM_WAIT_SEC) {
+        while (opModeIsActive() && !(spinAtSpeed() && facingHive()) && timer.seconds() < MAX_AIM_WAIT_SEC
+                && secondsBeforeLeaving() > FEED_TIME_SEC) {
             update();
         }
         step = String.format(Locale.US, "%s: shooting (%s after %.1f s)", name,
@@ -338,7 +355,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
         // 3) Feed, then stop
         setIntakePower(INTAKE_POWER);
         timer.reset();
-        while (opModeIsActive() && timer.seconds() < FEED_TIME_SEC) {
+        while (opModeIsActive() && timer.seconds() < FEED_TIME_SEC && secondsBeforeLeaving() > 0.0) {
             update();
         }
         setIntakePower(0.0);
@@ -389,6 +406,25 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
         setIntakePower(0.0);
 
         flippers.setFlip(Flip.UP);
+    }
+
+    /** Backs straight away from the flower TURN_CLEARANCE_IN (BACK_UP_MAX_SEC at most), then stops. */
+    private void backAwayFromFlower() {
+        if (!opModeIsActive()) return;
+        step = "Backing away from the flower, to turn";
+        Vector2d from = currentPosition();
+        ElapsedTime timer = new ElapsedTime();
+        drive.setDrivePowers(new PoseVelocity2d(new Vector2d(-BACK_UP_POWER, 0.0), 0.0));
+        while (opModeIsActive() && timer.seconds() < BACK_UP_MAX_SEC
+                && currentPosition().minus(from).norm() < TURN_CLEARANCE_IN) {
+            update();
+        }
+        stopDrive();
+    }
+
+    /** Seconds until the robot must leave for the third spot (LEAVE_FOR_THIRD_SPOT_BY_SEC after START). */
+    private double secondsBeforeLeaving() {
+        return LEAVE_FOR_THIRD_SPOT_BY_SEC - autoTimer.seconds();
     }
 
     /** Turns in place to a field heading (radians), if it's more than FACE_TOLERANCE_DEG off. Two tries. */

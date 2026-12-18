@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The connection to the Limelight, shared by every turret program (OB TeleOp Consolidated, the Limelight
@@ -76,6 +77,11 @@ public class LimelightLink {
     // then forget the last distance and go back to the default RPM, and the turret searches anyway.
     public static final double LOST_SEC = 2.0;
 
+    // The address search and "direct" reading (see the class comment). They only start after 4 s with no
+    // answer at all to the SDK's own polling, so they never touch a Limelight that works. false: only the
+    // SDK's polling (still restarted when it stops answering) and the pipeline fix.
+    public static final boolean SEARCH_OTHER_ADDRESSES = true;
+
     /** What the Limelight is doing, for status lines. */
     public enum State { NOT_CONFIGURED, NO_ANSWER, ANSWERS_NO_RESULTS, WRONG_PIPELINE, NO_TAGS, TAGS }
 
@@ -93,6 +99,7 @@ public class LimelightLink {
     private static final long PIPELINE_RETRY_MS = 5000;
     private static final int MAX_PIPELINE_TRIES = 3;
     private static final int REST_PORT = 5807;
+    private static final int MAX_ANSWER_BYTES = 512 * 1024;           // a Limelight result is a few KB
     private static final String[] USUAL_ADDRESSES = { "172.29.0.1", "172.29.1.1", "172.29.2.1", "172.29.3.1" };
 
     private static LimelightLink newest;   // an older link's threads stop when a new link is made
@@ -135,6 +142,7 @@ public class LimelightLink {
     private volatile String directError = "";
     private final AtomicBoolean watchdogRunning = new AtomicBoolean(false);
     private final AtomicBoolean switchInFlight = new AtomicBoolean(false);
+    private final AtomicInteger directGeneration = new AtomicInteger();   // a direct poller runs while it matches
 
     // ---- watchdog thread only ----
     private long lastRestartNs = System.nanoTime();
@@ -401,6 +409,8 @@ public class LimelightLink {
         }
     }
 
+    // Every background thread catches everything: on Android an exception that leaves ANY thread
+    // closes the Robot Controller app, and the robot is dead for the rest of the match.
     private void watchdogLoop() {
         try {
             while (!stopped && !Thread.currentThread().isInterrupted()
@@ -412,8 +422,10 @@ public class LimelightLink {
                 }
                 sleepQuietly(WATCHDOG_PERIOD_MS);
             }
+        } catch (Throwable ignored) {
+            // never let it out of the thread
         } finally {
-            directAddress = null;   // a direct poller stops with the watchdog
+            endDirect();   // a direct poller stops with the watchdog
             watchdogRunning.set(false);
         }
     }
@@ -426,7 +438,7 @@ public class LimelightLink {
             // Direct mode with no answers for a while: go back to the SDK's polling
             long lastOk = Math.max(directLastOkNs, directStartNs);
             if (restartRequested || nowNs - lastOk > DIRECT_GIVE_UP_MS * 1_000_000L) {
-                directAddress = null;
+                endDirect();
                 restartSdk();
             }
         } else {
@@ -439,13 +451,15 @@ public class LimelightLink {
                 restartSdk();
                 backoffStep++;
             }
-            if (probeRequested || (sinceAnswer > PROBE_AFTER_MS
+            if (probeRequested || (SEARCH_OTHER_ADDRESSES && sinceAnswer > PROBE_AFTER_MS
                     && nowNs - lastRestartNs > 1_000_000_000L
                     && (lastProbeNs == 0 || nowNs - lastProbeNs > PROBE_EVERY_MS * 1_000_000L))) {
                 probeRequested = false;
                 lastProbeNs = nowNs;
                 String found = probe();
-                if (found != null && sdkMsSinceAnswer() > PROBE_AFTER_MS) startDirect(found);
+                if (SEARCH_OTHER_ADDRESSES && found != null && !stopped && sdkMsSinceAnswer() > PROBE_AFTER_MS) {
+                    startDirect(found);
+                }
             }
         }
         restartRequested = false;
@@ -474,7 +488,12 @@ public class LimelightLink {
                 }
             }, "Limelight pipeline switch");
             request.setDaemon(true);
-            request.start();
+            try {
+                request.start();
+            } catch (Throwable e) {
+                switchInFlight.set(false);   // no thread: try again later
+                watchdogError = "switch: " + shortError(e);
+            }
         }
     }
 
@@ -550,33 +569,51 @@ public class LimelightLink {
         }
         directStartNs = System.nanoTime();
         directLastOkNs = 0;
+        final int generation = directGeneration.incrementAndGet();   // any older poller stops
         directAddress = address;
-        Thread poller = new Thread(() -> directLoop(address), "Limelight direct");
+        Thread poller = new Thread(() -> directLoop(address, generation), "Limelight direct");
         poller.setDaemon(true);
-        poller.start();
+        try {
+            poller.start();
+        } catch (Throwable e) {
+            endDirect();     // no thread: back to the SDK's polling
+            restartSdk();
+        }
     }
 
-    private void directLoop(String address) {
-        String url = "http://" + address + ":" + REST_PORT + "/results";
-        while (!stopped && address.equals(directAddress) && !Thread.currentThread().isInterrupted()
-                && System.nanoTime() - lastReadNs < ORPHAN_MS * 1_000_000L) {
-            long t0 = System.nanoTime();
-            boolean ok = false;
-            try {
-                directResult = new DirectResult(httpGetJson(url, DIRECT_TIMEOUT_MS));
-                directLastOkNs = System.nanoTime();
-                ok = true;
-            } catch (Throwable e) {
-                directError = "direct: " + shortError(e);
+    private void directLoop(String address, int generation) {
+        try {
+            String url = "http://" + address + ":" + REST_PORT + "/results";
+            while (!stopped && generation == directGeneration.get() && !Thread.currentThread().isInterrupted()
+                    && System.nanoTime() - lastReadNs < ORPHAN_MS * 1_000_000L) {
+                long t0 = System.nanoTime();
+                boolean ok = false;
+                try {
+                    LLResult result = new DirectResult(httpGetJson(url, DIRECT_TIMEOUT_MS));
+                    if (generation != directGeneration.get()) break;   // stopped while waiting
+                    directResult = result;
+                    directLastOkNs = System.nanoTime();
+                    ok = true;
+                } catch (Throwable e) {
+                    directError = "direct: " + shortError(e);
+                }
+                long waitMs = (ok ? 1000 / POLL_HZ : 100) - (System.nanoTime() - t0) / 1_000_000L;
+                if (waitMs > 0) sleepQuietly(waitMs);
             }
-            long waitMs = (ok ? 1000 / POLL_HZ : 100) - (System.nanoTime() - t0) / 1_000_000L;
-            if (waitMs > 0) sleepQuietly(waitMs);
+        } catch (Throwable ignored) {
+            // never let it out of the thread (the watchdog goes back to the SDK after DIRECT_GIVE_UP_MS)
         }
+    }
+
+    /** Stops direct reading (the poller thread ends after its current request). */
+    private void endDirect() {
+        directGeneration.incrementAndGet();
+        directAddress = null;
     }
 
     private void stopThreads() {
         stopped = true;
-        directAddress = null;
+        endDirect();
     }
 
     // =====================================================================================
@@ -638,10 +675,16 @@ public class LimelightLink {
             if (code != 200) throw new IOException("HTTP " + code);
             InputStream in = connection.getInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int n;
-            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
-            in.close();
+            try {
+                byte[] buffer = new byte[8192];
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, n);
+                    if (out.size() > MAX_ANSWER_BYTES) throw new IOException("answer too long");
+                }
+            } finally {
+                in.close();
+            }
             return new JSONObject(out.toString("UTF-8"));
         } finally {
             connection.disconnect();

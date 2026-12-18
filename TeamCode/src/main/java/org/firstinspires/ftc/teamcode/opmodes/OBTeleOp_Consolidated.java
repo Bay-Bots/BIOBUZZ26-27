@@ -33,8 +33,8 @@ import java.util.List;
  * one TeleOp. One driver can do everything on gamepad1; gamepad2 (optional) can run the shooter.
  * The full control sheet is TELEOP_CONTROLS.md at the top of the repository.
  *
- * INIT: X = BLUE alliance, B = RED (starts on the alliance of the last auto). If an auto ran in the
- *   last 5 minutes, the odometry starts where the auto ended.
+ * INIT: X = BLUE alliance, B = RED (starts on the alliance of the last auto; the light shows it until
+ *   Play). If an auto ran in the last 5 minutes, the odometry starts where the auto ended.
  *
  * GAMEPAD 1 (the same as before, plus the D-pad and Y)
  *   Left stick            drive and strafe
@@ -60,7 +60,8 @@ import java.util.List;
  *
  * The camera turret needs no buttons: it finds the tags and aims at them by itself. If the Limelight
  *   sends nothing, it still searches (by odometry toward the alliance's HIVE when the auto's pose is
- *   known, else sweeping) and the motor still spins at DEFAULT_RPM (3700) + trim.
+ *   known, else sweeping; see ODO_LOOK_SEC for the fallback to full sweeps) and the motor still spins
+ *   at DEFAULT_RPM (3700) + trim.
  *
  * DRIVE - the drive from "OB TeleOp + Shooter (Velocity)", copied here unchanged: RobotStructure's
  *   motor setup and driveFromGamepad(), and the fast mode from that TeleOp's loop (held on B here,
@@ -154,10 +155,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // CHECK IT with Limelight Doctor (its "camera" line). Only the odometry search uses it.
     private static final double SERVO_POS_FACING_FRONT = 0.5;
 
-    // Search with a pose: aim by odometry this long, then sweep this long (in case the pose is off), repeat
+    // Search with a pose: aim by odometry for ODO_LOOK_SEC, then one FULL sweep (SWEEP_SEC, below: to the
+    // nearer end of the travel, then all the way to the other end), repeat. If an odometry look finds no
+    // tag MAX_ODOMETRY_MISSES times in a row while the Limelight is sending data, SERVO_POS_FACING_FRONT
+    // (or the pose) must be off: from then on it only sweeps, so it is never worse than plain sweeping.
     private static final double ODO_LOOK_SEC = 3.0;
-    private static final double SWEEP_SEC = 6.0;
     private static final double ODO_AIM_SPEED_DEG_PER_SEC = 150.0;
+    private static final int MAX_ODOMETRY_MISSES = 2;
 
     // Turret by hand (D-pad left/right, gamepad2 right stick)
     private static final double MANUAL_TURRET_DEG_PER_SEC = 90.0;
@@ -285,6 +289,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // Turret sweep speed. At 60, a sweep from one turret limit to the other (360 degrees) takes
     // 6 seconds. Slower = less motion blur: lower it if the camera sweeps past a tag without seeing it.
     private static final double SEARCH_SPEED_DEG_PER_SEC = 60.0;
+
+    // One full sweep after an odometry look (see ODO_LOOK_SEC): 9.5 s with 360 degrees at 60 deg/s
+    private static final double SWEEP_SEC =
+            1.5 * (SERVO_MAX_POS - SERVO_MIN_POS) * SERVO_RANGE_DEG / SEARCH_SPEED_DEG_PER_SEC + 0.5;
 
     // =========================
     // PART A, Sections 2 and 3: align and stay locked
@@ -414,7 +422,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private boolean aimOffsetFresh = false;           // true: worked out from this frame's 3D data
     private String rowCheck = "needs 2 tags of one row in view";   // the last "Row check" result
 
-    private double lightShowing = RgbIndicatorLight.OFF;   // the color last sent to the light
+    private double lightShowing = Double.NaN;         // the color last sent to the light (NaN: none yet)
+    private double servoSent = Double.NaN;            // the position last sent to camServo
+    private double spinSentTps = Double.NaN;          // the velocity last sent to the spin motor (NaN: stopped)
+    private double spinSentSec = -1.0;
 
     private final ElapsedTime loopTimer = new ElapsedTime();
     private final ElapsedTime sinceTagSeen = new ElapsedTime();
@@ -451,6 +462,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private double lastOdometryUpdateSec = -1.0;
     private final ElapsedTime searchTimer = new ElapsedTime();
     private boolean searchingByOdometry = false;
+    private int odometryMisses = 0;          // odometry looks in a row that found no tag (MAX_ODOMETRY_MISSES)
+    private boolean odometryLookHadData = false;   // the Limelight sent data during this odometry look
     private boolean turretManual = false;
     private double manualHoldSec = 0.0;
     private double rpmTrim = 0.0;
@@ -474,6 +487,15 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     @Override
     public void runOpMode() {
+        try {
+            runTeleOp();
+        } finally {
+            // Even if something above fails: stop the Limelight's background threads
+            if (limelight != null) limelight.stop();
+        }
+    }
+
+    private void runTeleOp() {
         // Bulk reads: every motor value of a hub in one read per loop (cleared at the top of each loop)
         hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
@@ -501,7 +523,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         flippers.setFlip(Flip.UP);
 
         // PART A and PART B (the same as Limelight Tag Lock + Auto RPM)
-        camServo = hardwareMap.get(Servo.class, CAM_SERVO_NAME);
+        // The turret servo is optional too: without it the TeleOp still drives, shoots at the default RPM
+        // and reads the Limelight (the Driver Hub says it is missing)
+        camServo = hardwareMap.tryGet(Servo.class, CAM_SERVO_NAME);
         motor = hardwareMap.get(DcMotorEx.class, MOTOR_NAME);
 
         // Motor setup. FLOAT so it coasts to a stop instead of slamming the brakes at high RPM.
@@ -509,13 +533,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        motor.setPower(0.0);
+        motor.setMotorDisable();   // output off: coasts (setPower(0) here asks for 0 RPM and brakes)
 
         // A servo cannot report where it is, so send it to a known position to start from
-        camServo.setPosition(servoPosition);
+        sendTurret();
 
         // The light is optional: tryGet returns null, instead of stopping with an error, if there
-        // is no "rgbLight" in the Robot Configuration. It stays off until Play.
+        // is no "rgbLight" in the Robot Configuration. Until Play it shows the alliance (red / blue).
         light = hardwareMap.tryGet(Servo.class, LIGHT_NAME);
         setLight(RgbIndicatorLight.OFF);
 
@@ -537,6 +561,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             for (LynxModule hub : hubs) hub.clearBulkCache();
             if (gamepad1.x || gamepad2.x) setAlliance(false);
             if (gamepad1.b || gamepad2.b) setAlliance(true);
+            setLight(redAlliance ? RgbIndicatorLight.RED : RgbIndicatorLight.BLUE);
             limelight.read();
             telemetry.addLine(String.format(">> %s ALLIANCE (tags %s)   X = BLUE, B = RED",
                     redAlliance ? "RED" : "BLUE", idsText(targetTagIds, " or ")));
@@ -547,6 +572,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             if (!flippers.bothConfigured()) {
                 telemetry.addLine("!! \"flipperLeft\" and \"flipperRight\" must both be in the Robot");
                 telemetry.addLine("!! Configuration. X skips the missing ones.");
+            }
+            if (camServo == null) {
+                telemetry.addLine("!! NO \"" + CAM_SERVO_NAME + "\" (Servo) IN THE ROBOT CONFIGURATION: the turret can't turn");
             }
             for (String line : CONTROLS_TEXT) telemetry.addLine(line);
             telemetry.update();
@@ -592,7 +620,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
                 }
             }
 
-            camServo.setPosition(servoPosition);
+            sendTurret();
 
             // PART B: Motor speed from tag distance (LT starts it, LB stops it), presets and trim
             updateRpmButtons();
@@ -611,7 +639,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
         setDriverPowerZERO();
         setIntakePower(0.0);
-        motor.setPower(0.0);
+        motor.setMotorDisable();   // coast down, like LB (setPower(0) would brake the flywheel hard)
         setLight(RgbIndicatorLight.OFF);
         limelight.stop();
     }
@@ -832,10 +860,22 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         }
 
         if (motorMode == MotorMode.STOPPED) {
-            // Cut power (coast) rather than commanding 0 velocity, which would actively brake
-            motor.setPower(0.0);
+            // Coast: turn the motor's output off. (setPower(0) in RUN_USING_ENCODER asks the hub for 0 RPM,
+            // and it brakes the flywheel at full reverse power: a big current spike that sags the battery.)
+            // The next setVelocity turns the output back on by itself.
+            if (!Double.isNaN(spinSentTps) || getRuntime() - spinSentSec > 0.5) {
+                motor.setMotorDisable();
+                spinSentTps = Double.NaN;   // the next start sends its speed at once
+                spinSentSec = getRuntime();
+            }
         } else {
-            motor.setVelocity(rpmToTicksPerSec(targetRpm));
+            // Only when the speed changes (or every 0.5 s): one less hub command on most loops
+            double tps = rpmToTicksPerSec(targetRpm);
+            if (Double.isNaN(spinSentTps) || Math.abs(tps - spinSentTps) >= 1.0 || getRuntime() - spinSentSec > 0.5) {
+                motor.setVelocity(tps);
+                spinSentTps = tps;
+                spinSentSec = getRuntime();
+            }
         }
         actualRpm = ticksPerSecToRpm(motor.getVelocity());   // once per loop (bulk read)
     }
@@ -864,7 +904,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
      */
     private void updateReady() {
         boolean atSpeed = motorMode != MotorMode.STOPPED && Math.abs(actualRpm - targetRpm) <= AT_SPEED_TOLERANCE_RPM;
-        boolean lockCounts = !turretManual && !limelight.isLost();
+        boolean lockCounts = camServo != null && !turretManual && !limelight.isLost();
         boolean ready = atSpeed && (!lockCounts || section == Section.LOCKED);
         if (ready && !readyToShoot) {
             gamepad1.rumbleBlips(2);
@@ -899,7 +939,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             }
         }
 
-        if (distance < MIN_VALID_DISTANCE_IN || distance > MAX_VALID_DISTANCE_IN) {
+        // (written this way so a NaN from bad 3D data counts as bad too)
+        if (!(distance >= MIN_VALID_DISTANCE_IN && distance <= MAX_VALID_DISTANCE_IN)) {
             noDataFromTag = true;
             return;
         }
@@ -940,6 +981,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         if (tag != null && goingAround) clearFilter();
         else if (tag != null) {
             // Found one. Remember which, so Sections 2 and 3 stay on this tag's row.
+            if (searchingByOdometry) odometryMisses = 0;   // the odometry aim works
+            searchingByOdometry = false;
+            odometryLookHadData = false;
             followedTagId = tag.getFiducialId();
             onTargetSec = 0;
             pastTheEndSec = 0;
@@ -952,15 +996,27 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         // the turret never sits dead, and it finds the tags as soon as the data comes back.
         if (!limelightHasData && !limelight.isLost()) return;
 
-        // With a pose from the auto: point the camera at the HIVE by odometry for ODO_LOOK_SEC, then
-        // sweep for SWEEP_SEC (in case the pose is off), and so on. Always by odometry while the
-        // Limelight is down.
-        double odometryTarget = goingAround ? Double.NaN : odometryServoTarget();
-        searchingByOdometry = !Double.isNaN(odometryTarget)
+        // With a pose from the auto: point the camera at the HIVE by odometry for ODO_LOOK_SEC, then one
+        // full sweep (SWEEP_SEC, in case the pose or SERVO_POS_FACING_FRONT is off), and so on. Always by
+        // odometry while the Limelight is down. After MAX_ODOMETRY_MISSES looks in a row that found no
+        // tag while the Limelight was sending data, only sweeping.
+        double odometryTarget = (goingAround || odometryMisses >= MAX_ODOMETRY_MISSES)
+                ? Double.NaN : odometryServoTarget();
+        boolean byOdometry = !Double.isNaN(odometryTarget)
                 && (limelight.isLost() || searchTimer.seconds() % (ODO_LOOK_SEC + SWEEP_SEC) < ODO_LOOK_SEC);
-        if (searchingByOdometry) {
+        if (byOdometry) {
+            if (limelightHasData) odometryLookHadData = true;
+            searchingByOdometry = true;
             moveTurretToward(odometryTarget, ODO_AIM_SPEED_DEG_PER_SEC, dt);
             return;
+        }
+        if (searchingByOdometry) {
+            // The odometry look ended with no tag: count the miss if the camera was sending data, then
+            // sweep the whole travel, nearer end first
+            if (odometryLookHadData) odometryMisses++;
+            odometryLookHadData = false;
+            searchingByOdometry = false;
+            searchDirection = (servoPosition - SERVO_MIN_POS <= SERVO_MAX_POS - servoPosition) ? -1 : +1;
         }
 
         servoPosition += searchDirection * SEARCH_SPEED_DEG_PER_SEC * dt / SERVO_RANGE_DEG;
@@ -1051,6 +1107,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         if (section != Section.SEARCH) followedTagId = tag.getFiducialId();
 
         aimTx = tag.getTargetXDegrees() + aimOffsetFor(tag);
+        if (!isFinite(aimTx)) {
+            tag = null;   // a bad number from the Limelight: count the tag as not in view this frame
+            return;
+        }
         sinceTagSeen.reset();
         checkRow(tagsInView);
 
@@ -1140,9 +1200,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private double aimOffsetFor(LLResultTypes.FiducialResult tag) {
         int id = tag.getFiducialId();
         Position camera = cameraFromTagInches(tag);
-        aimOffsetFresh = camera != null;
-        if (camera != null) {
-            aimOffsetDeg = degreesToRowMiddle(camera, inchesToRowMiddle(id), tag.getTargetYDegrees());
+        double offset = camera == null ? Double.NaN : degreesToRowMiddle(camera, inchesToRowMiddle(id), tag.getTargetYDegrees());
+        aimOffsetFresh = isFinite(offset);
+        if (aimOffsetFresh) {
+            aimOffsetDeg = offset;
             aimOffsetTagId = id;
         } else if (aimOffsetTagId != id) {
             aimOffsetDeg = 0.0;
@@ -1289,6 +1350,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
      * moves quickly when the tag is far off center and eases to a stop as tx reaches zero.
      */
     private void turnToward(double txDegrees, double dt) {
+        if (!isFinite(txDegrees)) return;
         double degreesRight = TRACK_GAIN * txDegrees * dt;
         double positionChange = degreesRight / SERVO_RANGE_DEG;
         if (!HIGHER_POSITION_TURNS_RIGHT) positionChange = -positionChange;
@@ -1309,10 +1371,24 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         }
     }
 
-    /** Sends a color to the RGB indicator light, if there is one. */
+    /** Sends a color to the RGB indicator light, if there is one (only when the color changes). */
     private void setLight(double color) {
+        if (light != null && color != lightShowing) light.setPosition(color);
         lightShowing = color;
-        if (light != null) light.setPosition(color);
+    }
+
+    /** Sends servoPosition to the turret servo (only when it changes), never a bad number. */
+    private void sendTurret() {
+        if (!isFinite(servoPosition)) servoPosition = SERVO_START_POS;
+        servoPosition = Range.clip(servoPosition, SERVO_MIN_POS, SERVO_MAX_POS);
+        if (camServo != null && servoPosition != servoSent) {
+            camServo.setPosition(servoPosition);
+            servoSent = servoPosition;
+        }
+    }
+
+    private static boolean isFinite(double value) {
+        return !Double.isNaN(value) && !Double.isInfinite(value);
     }
 
     /** The light's color, or why there is no light, for the Driver Station. */
@@ -1475,6 +1551,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             turretManual = false;
             followedTagId = NO_TAG;
             goingAround = false;
+            searchingByOdometry = false;
+            odometryLookHadData = false;
             clearFilter();
             searchTimer.reset();
             section = Section.SEARCH;
@@ -1516,7 +1594,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
                 motorMode == MotorMode.STOPPED ? 0.0 : targetRpm, actualRpm,
                 presetRpm > 0.0 ? String.format(", PRESET %.0f", presetRpm) : ", auto",
                 rpmTrim != 0.0 ? String.format(", TRIM %+.0f", rpmTrim) : "");
-        telemetry.addData("Turret", "%s | %s", turretManual ? "MANUAL (Y = auto)" : "AUTO", turretText());
+        telemetry.addData("Turret", "%s | %s", turretManual ? "MANUAL (Y = auto)" : "AUTO",
+                camServo == null ? "NO \"" + CAM_SERVO_NAME + "\" IN THE ROBOT CONFIGURATION" : turretText());
         telemetry.addData("Alliance", "%s | Odometry: %s", redAlliance ? "RED" : "BLUE", odometryText);
 
         // DRIVE and INTAKE
@@ -1530,7 +1609,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         switch (section) {
             case SEARCH:
                 telemetry.addData("Section", "1 - SEARCHING for AprilTag %s%s", idsText(targetTagIds, " or "),
-                        turretManual ? " (turret by hand)" : searchingByOdometry ? " (by odometry toward the HIVE)" : " (sweeping)");
+                        turretManual ? " (turret by hand)" : searchingByOdometry ? " (by odometry toward the HIVE)"
+                                : odometryMisses >= MAX_ODOMETRY_MISSES && localizer != null
+                                ? " (sweeping: odometry aim found nothing twice, check SERVO_POS_FACING_FRONT)" : " (sweeping)");
                 break;
             case ALIGN:
                 telemetry.addData("Section", "2 - ALIGNING on %s", followedText());

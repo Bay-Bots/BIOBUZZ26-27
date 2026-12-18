@@ -57,7 +57,7 @@ import java.util.Locale;
  * +x wall, 11.6" toward -y from the middle of the field. Put it down BEFORE you press INIT and keep it
  * still: the Pinpoint zeroes at INIT. During Init, the Driver Hub warns you if it moved or turned.
  */
-@Autonomous(name = "redAllianceWeAreBadTeamSoYeah", group = "Road Runner")
+@Autonomous(name = "redAllianceWeAreBadTeamSoYeah", group = "Road Runner", preselectTeleOp = "OB TeleOp Consolidated")
 public class redAllianceWeAreBadTeamSoYeah extends LinearOpMode {
 
     // Where the robot starts: the same as redAllianceAndWeAreBetterTeamSoYeah.
