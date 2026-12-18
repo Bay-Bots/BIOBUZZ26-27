@@ -296,7 +296,7 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
 
         // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
         // starts when it's ready, and Play works either way (see LimelightLink).
-        limelight = new LimelightLink(hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
+        limelight = LimelightLink.create(hardwareMap, LIMELIGHT_NAME, PIPELINE_INDEX);
 
         // Until Play: show whether the Limelight is sending data. The turret already went to its start
         // position above; everything else (search, motor) waits for Play.

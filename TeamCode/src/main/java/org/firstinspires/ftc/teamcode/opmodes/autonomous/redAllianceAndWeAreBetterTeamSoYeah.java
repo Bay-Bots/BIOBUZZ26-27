@@ -21,6 +21,7 @@ import org.firstinspires.ftc.teamcode.MecanumDrive;
 import org.firstinspires.ftc.teamcode.PinpointLocalizer;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers.Flip;
+import org.firstinspires.ftc.teamcode.opmodes.PoseStorage;
 
 import java.util.List;
 import java.util.Locale;
@@ -44,10 +45,13 @@ import java.util.Locale;
  *       down, drives forward into the flower on the -x wall at SLAM_POWER (0.5) for SLAM_TIME_SEC (1 s),
  *       and runs the intake for 5 seconds. Then the flippers go back UP.
  *   6.  getSecondSide(): the Limelight looks for up to 2 seconds. Any tag 30-33 = UP, otherwise DOWN.
- *   7-9. If UP: shootAllBalls() again (aim, wait for locked + up to speed, shoot).
+ *   7-9. If UP: backs away from the flower, turns in place so the shooter faces that CELL (squared up
+ *       to the flower it points about 13 degrees beside it: the shooter is fixed to the robot, only the
+ *       camera is on the turret), and shootAllBalls() again (aim, wait for locked + up to speed, shoot).
  *   10. It splines to the third spot (-47.1, -57.6), and keeps aiming until the end.
- *   With both shots it takes about 24 seconds, and about 30 at most (if both shots wait the full
- *   MAX_AIM_WAIT_SEC).
+ *   With both shots it takes about 25 seconds. It always leaves for the third spot (the PARK) by
+ *   LEAVE_FOR_THIRD_SPOT_BY_SEC (26 s after START), cutting the second shot's waits short if needed.
+ *   (Without that, the slowest case parked at about 31 s, after AUTO had ended.)
  *
  *   Start   (62.3, -11.6)   heading 0      front against the +x wall
  *   Via     (0, -39)        heading -90    under the center structure, without stopping
@@ -84,7 +88,7 @@ import java.util.Locale;
  *     robot can drive from one spline straight into the next. Between two splineToLinearHeading moves
  *     that turn at different rates, Road Runner stops the robot.
  */
-@Autonomous(name = "redAllianceAndWeAreBetterTeamSoYeah", group = "Road Runner")
+@Autonomous(name = "redAllianceAndWeAreBetterTeamSoYeah", group = "Road Runner", preselectTeleOp = "OB TeleOp Consolidated")
 public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
 
     // Where the robot starts, in field coordinates. Keep this the same as START_POSE in MeepMeepTesting
@@ -101,6 +105,19 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private static final double FEED_TIME_SEC = 3.0;
     // How long emptyFlower() runs the intake at the second spot
     private static final double INTAKE_TIME_SEC = 5.0;
+
+    // AUTO is 30 s and the drive to the third spot (the PARK) takes about 2.3 s. The robot always leaves
+    // for it by this many seconds after START: the second shot's aim wait and feeding are cut short if
+    // they would run past it. Without this, the slowest case (both shots waiting the full
+    // MAX_AIM_WAIT_SEC) got to the third spot at about 31 s, after AUTO had ended: no PARK points.
+    private static final double LEAVE_FOR_THIRD_SPOT_BY_SEC = 26.0;
+    // Before the second shot it backs this far away from the flower (BACK_UP_MAX_SEC at most), so its
+    // corners clear the flower while it turns to face the CELL.
+    private static final double TURN_CLEARANCE_IN = 4.0;
+    // The shooter is fixed to the robot, so before the second shot the robot turns (about 13 degrees)
+    // to face the CELL. Set this to false to shoot from the second spot without turning, the way this
+    // auto did before Dec 18.
+    private static final boolean TURN_TO_FACE_CELL_FOR_SECOND_SHOT = true;
 
     // emptyFlower() at the second spot. There, Road Runner's front (the motorFront end, the BACK in
     // TeleOp) faces the flower on the -x wall, about 4 in away, so "forward" is toward the flower.
@@ -130,6 +147,10 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
 
     // The tags that mean UP at the second spot
     private static final int SECOND_UP_FIRST_TAG = 30, SECOND_UP_LAST_TAG = 33; // getSecondSide()
+    // The center of the CELL with those tags: the FLOWER-side CELL of our HIVE, 9.4" along x from the HIVE
+    // center (0, -12.5) (the same spot LimelightBrokenAuto uses). The shooter is fixed to the robot, so before
+    // the second shot the robot turns until the shooter (Road Runner's BACK) faces this point.
+    private static final Vector2d SECOND_CELL = new Vector2d(-9.4, -12.5);
 
     // The intake: power, and which way each motor turns. +INTAKE_POWER must pull the balls in and feed
     // them into the shooter. OB TeleOp Consolidated's directions (left FORWARD, right REVERSE) ran the
@@ -153,6 +174,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private DcMotorEx intakeLeft, intakeRight;
     private Flippers flippers;      // the two flipper servos (see Flippers.java)
     private String step = "";       // what the auto is doing, for the Driver Hub
+    private final ElapsedTime autoTimer = new ElapsedTime();   // reset at START: AUTO's 30 s
 
     @Override
     public void runOpMode() {
@@ -228,6 +250,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
             aim.stop();
             return;
         }
+        autoTimer.reset();   // AUTO's 30 s start now
 
         // 1) The turret aims from here to the end: every loop below calls aimUpdate().
         // 2-3) Wait until locked on and up to speed, then shoot. shootAllBalls() turns the motors off
@@ -243,9 +266,13 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         // 6) Is the other side's row up? (2 seconds at most)
         getSecondSide();
 
-        // 7-9) If it's up: aim, wait until locked on and up to speed, then shoot.
+        // 7-9) If it's up: face that CELL, aim, wait until locked on and up to speed, then shoot.
+        //      The turret aims at, and measures the distance to, that CELL's tags only.
         if (secondSide == Side.UP) {
+            aim.lookOnlyFor(SECOND_UP_FIRST_TAG, SECOND_UP_LAST_TAG);
+            if (TURN_TO_FACE_CELL_FOR_SECOND_SHOT) faceSecondCell();
             shootAllBalls();
+            aim.lookForAnyTag();
         }
 
         // 10) Spline to the last spot.
@@ -257,15 +284,18 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
             aimUpdate();
             showStatus();
         }
+        drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0.0, 0.0), 0.0));
         setIntakePower(0.0);
         aim.stop();
+        PoseStorage.save(drive.localizer.getPose(), true);
     }
 
     /**
      * Shoots everything that's loaded, like pressing LT and then holding RT once the light is green:
      *   1. Starts the spin motor (its speed comes from the tag distance, like in the TeleOp) and waits,
      *      with the turret aiming, until the turret is locked on AND the spin motor is up to speed.
-     *      After MAX_AIM_WAIT_SEC (4 s) it stops waiting and shoots anyway.
+     *      After MAX_AIM_WAIT_SEC (4 s) it stops waiting and shoots anyway (sooner, and with a shorter
+     *      feed, if it would otherwise leave for the third spot after LEAVE_FOR_THIRD_SPOT_BY_SEC).
      *   2. Runs the intake for FEED_TIME_SEC (3 s) to feed the balls into the shooter.
      *   3. Turns the intake and the spin motor off.
      * The robot stays still the whole time.
@@ -279,7 +309,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         ElapsedTime timer = new ElapsedTime();
         aimUpdate();   // sets the spin motor's target speed before the first check
         while (opModeIsActive() && !(aim.isLocked() && aim.spinAtSpeed())
-                && timer.seconds() < MAX_AIM_WAIT_SEC) {
+                && timer.seconds() < MAX_AIM_WAIT_SEC && secondsBeforeLeaving() > FEED_TIME_SEC) {
             aimUpdate();
             showStatus();
         }
@@ -291,11 +321,11 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         } else {
             String notReady = !aim.isLocked() && !aim.spinAtSpeed() ? "NOT locked on, NOT up to speed"
                     : !aim.isLocked() ? "NOT locked on" : "NOT up to speed";
-            step = String.format(Locale.US, "shootAllBalls(): shooting after %.0f s, %s", MAX_AIM_WAIT_SEC, notReady);
+            step = String.format(Locale.US, "shootAllBalls(): shooting after %.1f s, %s", timer.seconds(), notReady);
         }
         setIntakePower(INTAKE_POWER);
         timer.reset();
-        while (opModeIsActive() && timer.seconds() < FEED_TIME_SEC) {
+        while (opModeIsActive() && timer.seconds() < FEED_TIME_SEC && secondsBeforeLeaving() > 0.0) {
             aimUpdate();
             showStatus();
         }
@@ -360,6 +390,38 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         flippers.setFlip(Flip.UP);
     }
 
+    /**
+     * Before the second shot. The shooter is fixed to the robot (only the camera is on the turret), and
+     * squared up to the flower it points about 13 degrees beside the CELL. So it backs away from the
+     * flower TURN_CLEARANCE_IN (BACK_UP_MAX_SEC at most), so its corners clear the flower, then turns in
+     * place until the shooter (Road Runner's BACK, the TeleOp FRONT) faces SECOND_CELL. The turret turns
+     * back by however much the robot turns, so it stays on the tags.
+     */
+    private void faceSecondCell() {
+        if (!opModeIsActive()) return;
+        step = "Backing away from the flower, to turn";
+        Vector2d from = drive.localizer.getPose().position;
+        ElapsedTime timer = new ElapsedTime();
+        drive.setDrivePowers(new PoseVelocity2d(new Vector2d(-BACK_UP_POWER, 0.0), 0.0));
+        while (opModeIsActive() && timer.seconds() < BACK_UP_MAX_SEC
+                && drive.localizer.getPose().position.minus(from).norm() < TURN_CLEARANCE_IN) {
+            aimUpdate();   // also reads the Pinpoint
+            showStatus();
+        }
+        drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0.0, 0.0), 0.0));
+        if (!opModeIsActive()) return;
+
+        // The heading that points Road Runner's BACK (the shooter) at the CELL
+        Pose2d pose = drive.localizer.getPose();
+        double heading = Math.atan2(SECOND_CELL.y - pose.position.y, SECOND_CELL.x - pose.position.x) + Math.PI;
+        driveAlong("Turning so the shooter faces the CELL", drive.actionBuilder(pose).turnTo(heading).build());
+    }
+
+    /** Seconds until the robot must leave for the third spot (LEAVE_FOR_THIRD_SPOT_BY_SEC after START). */
+    private double secondsBeforeLeaving() {
+        return LEAVE_FOR_THIRD_SPOT_BY_SEC - autoTimer.seconds();
+    }
+
     /** Runs the intake (like holding RT) for this many seconds, then stops it. The turret keeps aiming. */
     private void runIntake(double seconds) {
         step = "Running the intake";
@@ -372,16 +434,24 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         setIntakePower(0.0);
     }
 
-    /** Follows a path built with drive.actionBuilder, with the turret aiming the whole way. */
+    /**
+     * Follows a path built with drive.actionBuilder, with the turret aiming the whole way. Stops the wheels
+     * and returns if the auto is stopped (or AUTO ends) partway.
+     */
     private void driveAlong(String what, Action path) {
         if (!opModeIsActive()) return;
         step = what;
         Actions.runBlocking(new Action() {
             @Override
             public boolean run(@NonNull TelemetryPacket packet) {
-                aimUpdate();
+                if (!opModeIsActive()) {
+                    drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0.0, 0.0), 0.0));
+                    return false;
+                }
+                boolean running = path.run(packet);   // reads the Pinpoint and drives
+                aimFromLastPose();                    // so the Pinpoint is read once per loop, not twice
                 showStatus();
-                return path.run(packet);
+                return running;
             }
 
             @Override
@@ -429,7 +499,13 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
      */
     private void aimUpdate() {
         drive.updatePoseEstimate();
+        aimFromLastPose();
+    }
+
+    /** aimUpdate() without reading the Pinpoint: for loops where the path follower just read it. */
+    private void aimFromLastPose() {
         aim.update(drive.localizer.getPose().heading.toDouble());
+        PoseStorage.save(drive.localizer.getPose(), true);   // for the TeleOp, every loop (true = red)
     }
 
     /** Both intake motors always get the same power. */
