@@ -64,17 +64,26 @@ public class TagLockAndAutoRpm {
     // PART A: AprilTag (same as the TeleOp)
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
-    private static final int[] TARGET_TAG_IDS = { 30, 31, 32, 33, 34, 35, 36, 37 };   // the tags this program looks for
+    // The tags this program looks for: its alliance's two rows (see TAG_ROWS)
+    private final int[] targetTagIds;
 
     // =========================
     // PART A: Aim at the middle of a row of tags (same as the TeleOp)
     // =========================
     // Each row's tag IDs in order from LEFT to RIGHT, as seen when you face the tags.
     // PLACEHOLDER ORDER, NOT CHECKED ON THE FIELD: check it with the TeleOp's "Row check" line.
-    private static final int[][] TAG_ROWS = {
+    // Official BIOBUZZ manual 9.9: 30-33 red CELL opposite the audience, 34-37 red CELL audience side,
+    // 38-41 blue CELL audience side, 42-45 blue CELL opposite the audience.
+    public static final int[][] RED_TAG_ROWS = {
             { 30, 31, 32, 33 },
             { 34, 35, 36, 37 },
     };
+    public static final int[][] BLUE_TAG_ROWS = {
+            { 38, 39, 40, 41 },
+            { 42, 43, 44, 45 },
+    };
+    private final int[][] tagRows;   // RED_TAG_ROWS or BLUE_TAG_ROWS
+    private final boolean redAlliance;
 
     // Distance between the centers of two neighboring tags in a row, in inches. PLACEHOLDER.
     private static final double TAG_SPACING_IN = 6.0;
@@ -229,6 +238,19 @@ public class TagLockAndAutoRpm {
      * light are off, and the Limelight starts (without waiting for it).
      */
     public TagLockAndAutoRpm(HardwareMap hardwareMap) {
+        this(hardwareMap, true);
+    }
+
+    /** Same, for either alliance: red looks for tags 30-37, blue for tags 38-45. */
+    public TagLockAndAutoRpm(HardwareMap hardwareMap, boolean redAlliance) {
+        this.redAlliance = redAlliance;
+        tagRows = redAlliance ? RED_TAG_ROWS : BLUE_TAG_ROWS;
+        int count = 0;
+        for (int[] row : tagRows) count += row.length;
+        targetTagIds = new int[count];
+        int i = 0;
+        for (int[] row : tagRows) for (int id : row) targetTagIds[i++] = id;
+
         camServo = hardwareMap.get(Servo.class, CAM_SERVO_NAME);
         motor = hardwareMap.get(DcMotorEx.class, MOTOR_NAME);
 
@@ -248,7 +270,7 @@ public class TagLockAndAutoRpm {
 
         // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
         // starts when it's ready, and START works either way (see LimelightLink).
-        limelight = new LimelightLink(hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
+        limelight = LimelightLink.create(hardwareMap, LIMELIGHT_NAME, PIPELINE_INDEX);
     }
 
     /**
@@ -372,7 +394,8 @@ public class TagLockAndAutoRpm {
     public void addTelemetry(Telemetry telemetry) {
         telemetry.addData("Limelight", limelight.statusText());
         switch (section) {
-            case SEARCH: telemetry.addData("Turret", "1 - SEARCHING for AprilTag 30-37"); break;
+            case SEARCH: telemetry.addData("Turret", "1 - SEARCHING for %s AprilTag %d-%d",
+                    redAlliance ? "RED" : "BLUE", targetTagIds[0], targetTagIds[targetTagIds.length - 1]); break;
             case ALIGN:  telemetry.addData("Turret", "2 - ALIGNING on %s", followedText()); break;
             case LOCKED: telemetry.addData("Turret", "3 - LOCKED on %s", followedText()); break;
         }
@@ -526,7 +549,7 @@ public class TagLockAndAutoRpm {
 
     private boolean isWanted(int tagId) {
         boolean isTarget = false;
-        for (int targetId : TARGET_TAG_IDS) {
+        for (int targetId : targetTagIds) {
             if (tagId == targetId) isTarget = true;
         }
         if (onlyFirstTag != NO_TAG && (tagId < onlyFirstTag || tagId > onlyLastTag)) return false;
@@ -560,8 +583,10 @@ public class TagLockAndAutoRpm {
             return;
         }
 
-        // No camera data: wait here instead of sweeping past a tag the camera cannot report
-        if (!limelightHasData) return;
+        // A short dropout: wait here instead of sweeping past a tag the camera cannot report. But once
+        // the Limelight has sent nothing for LimelightLink.LOST_SEC (or never has), keep sweeping: the
+        // turret never sits dead, and it finds the tags as soon as the data comes back.
+        if (!limelightHasData && !limelight.isLost()) return;
 
         servoPosition += searchDirection * SEARCH_SPEED_DEG_PER_SEC * dt / SERVO_RANGE_DEG;
 
@@ -644,7 +669,7 @@ public class TagLockAndAutoRpm {
         return Math.toDegrees(alongFloor) * cosUp / Math.cos(Math.toRadians(tyDeg));
     }
 
-    private static double inchesToRowMiddle(int tagId) {
+    private double inchesToRowMiddle(int tagId) {
         int[] row = rowOf(tagId);
         if (row == null) return 0.0;
         int place = placeInRow(row, tagId);
@@ -654,8 +679,8 @@ public class TagLockAndAutoRpm {
         return toMiddle;
     }
 
-    private static int[] rowOf(int tagId) {
-        for (int[] row : TAG_ROWS) {
+    private int[] rowOf(int tagId) {
+        for (int[] row : tagRows) {
             if (placeInRow(row, tagId) >= 0) return row;
         }
         return null;
@@ -668,7 +693,7 @@ public class TagLockAndAutoRpm {
         return -1;
     }
 
-    private static boolean inSameRow(int tagA, int tagB) {
+    private boolean inSameRow(int tagA, int tagB) {
         if (tagA == tagB) return true;
         int[] row = rowOf(tagA);
         return row != null && row == rowOf(tagB);

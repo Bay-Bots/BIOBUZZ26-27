@@ -21,6 +21,7 @@ import org.firstinspires.ftc.teamcode.MecanumDrive;
 import org.firstinspires.ftc.teamcode.PinpointLocalizer;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers.Flip;
+import org.firstinspires.ftc.teamcode.opmodes.PoseStorage;
 
 import java.util.List;
 import java.util.Locale;
@@ -259,6 +260,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         }
         setIntakePower(0.0);
         aim.stop();
+        PoseStorage.save(drive.localizer.getPose(), true);
     }
 
     /**
@@ -430,6 +432,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
     private void aimUpdate() {
         drive.updatePoseEstimate();
         aim.update(drive.localizer.getPose().heading.toDouble());
+        PoseStorage.save(drive.localizer.getPose(), true);   // for the TeleOp, every loop (true = red)
     }
 
     /** Both intake motors always get the same power. */

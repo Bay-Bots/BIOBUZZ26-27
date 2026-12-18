@@ -3,7 +3,8 @@ package org.firstinspires.ftc.teamcode.opmodes;
 
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
-import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.acmerobotics.roadrunner.Pose2d;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -17,7 +18,10 @@ import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 import org.firstinspires.ftc.robotcore.external.navigation.Position;
+import org.firstinspires.ftc.teamcode.MecanumDrive;
+import org.firstinspires.ftc.teamcode.PinpointLocalizer;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers.Flip;
+import org.firstinspires.ftc.teamcode.opmodes.autonomous.TagLockAndAutoRpm;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -26,9 +30,13 @@ import java.util.List;
 /*
  * OB TeleOp Consolidated
  * The mecanum drive, the Limelight tag lock with auto RPM, and the two-motor intake, together in
- * one TeleOp. Everything is on gamepad1.
+ * one TeleOp. One driver can do everything on gamepad1; gamepad2 (optional) can run the shooter.
+ * The full control sheet is TELEOP_CONTROLS.md at the top of the repository.
  *
- * BUTTONS (gamepad1)
+ * INIT: X = BLUE alliance, B = RED (starts on the alliance of the last auto). If an auto ran in the
+ *   last 5 minutes, the odometry starts where the auto ended.
+ *
+ * GAMEPAD 1 (the same as before, plus the D-pad and Y)
  *   Left stick            drive and strafe
  *   Right stick           turn
  *   B (hold)              fast mode
@@ -37,7 +45,22 @@ import java.util.List;
  *   Right bumper (RB)     hold: run the intake backwards (wins if RT is held too)
  *   Left trigger (LT)     press: start the motor spin
  *   Left bumper (LB)      press: stop the motor spin (it coasts down)
- *   The camera turret needs no buttons: it finds the tags and aims at them by itself.
+ *   D-pad up / down       RPM trim +50 / -50 (adds to every speed, shown on the Driver Hub)
+ *   D-pad left / right    hold: turn the turret by hand (turret MANUAL)
+ *   Y                     turret back to AUTO (Limelight lock)
+ * GAMEPAD 2 (optional operator; nothing here fights gamepad 1)
+ *   LT / LB               start / stop the motor spin
+ *   A / B / Y             fixed RPM: NEAR / MID / FAR (PRESET_RPM_*)    X: back to auto RPM, trim 0
+ *   D-pad up / down       RPM trim +50 / -50
+ *   Right stick (left/right) turn the turret by hand    Right stick button: turret back to AUTO
+ *
+ * READY TO SHOOT = the motor is within AT_SPEED_TOLERANCE_RPM of its target and the turret is locked
+ *   (or the Limelight is down / the turret is manual, so only the speed counts). Both gamepads rumble
+ *   twice, the light flashes green/white, and the top line of the Driver Hub says READY.
+ *
+ * The camera turret needs no buttons: it finds the tags and aims at them by itself. If the Limelight
+ *   sends nothing, it still searches (by odometry toward the alliance's HIVE when the auto's pose is
+ *   known, else sweeping) and the motor still spins at DEFAULT_RPM (3700) + trim.
  *
  * DRIVE - the drive from "OB TeleOp + Shooter (Velocity)", copied here unchanged: RobotStructure's
  *   motor setup and driveFromGamepad(), and the fast mode from that TeleOp's loop (held on B here,
@@ -47,7 +70,7 @@ import java.util.List;
  *
  * PART A - LIMELIGHT TAG LOCK - from "Limelight Tag Lock + Auto RPM" (LimelightTagLockAutoRpm
  *   explains how it works and how to tune it), with two additions:
- *   - It looks for AprilTags 30-33 as well as 34-37.
+ *   - It looks for its alliance's two rows: RED 30-33 and 34-37, BLUE 38-41 and 42-45.
  *   - Tags 30-33 and 34-37 are two separate rows of 4 tags side by side. Whichever tag of a row
  *     the turret follows, it aims at the middle of the row (halfway between the row's 2nd and 3rd
  *     tags), not at the tag itself. See TAG_ROWS and TAG_SPACING_IN.
@@ -110,8 +133,50 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // A trigger counts as pressed once it is pushed in past this far (0 = let go, 1 = all the way)
     private static final double TRIGGER_PRESSED = 0.5;
 
-    private static final String BUTTONS_TEXT = "RT intake | RB intake backwards | LT start spin | LB stop spin"
-            + " | X flippers up/down | B fast";
+    private static final String[] CONTROLS_TEXT = {
+            "GP1: sticks drive | B hold fast | X flippers | RT intake | RB intake out",
+            "GP1: LT spin ON | LB spin OFF | Dpad up/down RPM trim | Dpad left/right turret by hand | Y turret auto",
+            "GP2: LT/LB spin on/off | A/B/Y RPM near/mid/far | X auto RPM | Dpad trim | R stick turret, R stick btn auto",
+    };
+
+    // =========================
+    // TeleOp helpers: alliance, odometry, RPM presets/trim, manual turret, READY
+    // =========================
+    // A pose saved by an auto at most this long ago starts the odometry (PoseStorage)
+    private static final double POSE_MAX_AGE_SEC = 300.0;
+
+    // Center of each alliance's HIVE, field inches (MeepMeep: +x right, +y up)
+    private static final double RED_HIVE_X = 0.0, RED_HIVE_Y = -12.5;
+    private static final double BLUE_HIVE_X = 0.0, BLUE_HIVE_Y = 12.5;
+
+    // Servo position at which the camera looks straight out of the TeleOp FRONT (the shooter side).
+    // 0.5 is where the gears were meshed "with the turret pointing straight ahead" (PR #11).
+    // CHECK IT with Limelight Doctor (its "camera" line). Only the odometry search uses it.
+    private static final double SERVO_POS_FACING_FRONT = 0.5;
+
+    // Search with a pose: aim by odometry this long, then sweep this long (in case the pose is off), repeat
+    private static final double ODO_LOOK_SEC = 3.0;
+    private static final double SWEEP_SEC = 6.0;
+    private static final double ODO_AIM_SPEED_DEG_PER_SEC = 150.0;
+
+    // Turret by hand (D-pad left/right, gamepad2 right stick)
+    private static final double MANUAL_TURRET_DEG_PER_SEC = 90.0;
+    private static final double STICK_DEADBAND = 0.2;
+    // MANUAL starts only after the D-pad/stick is held this long, so a bumped D-pad doesn't take over
+    private static final double MANUAL_ENTER_SEC = 0.25;
+
+    // RPM: trim step (D-pad up/down) and the gamepad2 presets (tune these on the practice field)
+    private static final double RPM_TRIM_STEP = 50.0;
+    private static final double MAX_RPM_TRIM = 1000.0;
+    private static final double PRESET_RPM_NEAR = 3400.0;
+    private static final double PRESET_RPM_MID  = ShooterRpmTable.DEFAULT_RPM;
+    private static final double PRESET_RPM_FAR  = 4100.0;
+
+    // "At speed": the actual RPM is this close to the target (the same as the auto)
+    private static final double AT_SPEED_TOLERANCE_RPM = 100.0;
+
+    // The Driver Hub is updated this often (building the text every loop slows the loop)
+    private static final double TELEMETRY_PERIOD_SEC = 0.1;
 
     // =========================
     // DRIVE (copied from RobotStructure, unchanged)
@@ -144,7 +209,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // there does not change this TeleOp.)
     // =========================
     private static final int PIPELINE_INDEX = 0;              // Limelight pipeline set up for AprilTags
-    private static final int[] TARGET_TAG_IDS = { 30, 31, 32, 33, 34, 35, 36, 37 };   // the tags this program looks for
+    // The tags this program looks for: the alliance's two rows (see TAG_ROWS), set by setAlliance()
+    private int[] targetTagIds;
 
     // =========================
     // PART A: Aim at the middle of a row of tags
@@ -160,10 +226,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // PLACEHOLDER ORDER, NOT CHECKED ON THE FIELD. With two tags of a row in view, the Driver
     // Station's "Row check" line says whether the order is right. If a row is backwards here, the
     // turret aims past the end of the row instead of at its middle.
-    private static final int[][] TAG_ROWS = {
-            { 30, 31, 32, 33 },
-            { 34, 35, 36, 37 },
-    };
+    // RED: 30-33 and 34-37, BLUE: 38-41 and 42-45 (shared with the autos: TagLockAndAutoRpm).
+    private int[][] tagRows;
+    private boolean redAlliance = true;
 
     // Distance between the centers of two neighboring tags in a row, in inches.
     // PLACEHOLDER: measure it on the field. The "Row check" line also measures it.
@@ -377,8 +442,45 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private ShooterRpmTable.DistanceSource distanceSource = ShooterRpmTable.DistanceSource.NONE;
     private double lastTyDeg = 0.0;          // ty of the tag this loop, for the Driver Station
 
+    // =========================
+    // TeleOp helpers state
+    // =========================
+    private List<LynxModule> hubs;
+    private PinpointLocalizer localizer;     // null: no pose from an auto (or no "pinpoint")
+    private String odometryText = "none";
+    private double lastOdometryUpdateSec = -1.0;
+    private final ElapsedTime searchTimer = new ElapsedTime();
+    private boolean searchingByOdometry = false;
+    private boolean turretManual = false;
+    private double manualHoldSec = 0.0;
+    private double rpmTrim = 0.0;
+    private double presetRpm = 0.0;          // 0: auto RPM from the distance
+    private double actualRpm = 0.0;
+    private boolean readyToShoot = false;
+    private double lastTelemetrySec = -1.0;
+    private final Edge gp1Up = new Edge(), gp1Down = new Edge(), gp1Y = new Edge();
+    private final Edge gp2Up = new Edge(), gp2Down = new Edge(), gp2A = new Edge(), gp2B = new Edge();
+    private final Edge gp2X = new Edge(), gp2Y = new Edge(), gp2Stick = new Edge();
+
+    /** Rising-edge detector for a button. */
+    private static final class Edge {
+        private boolean last = true;   // true: a button held at the start doesn't count
+        boolean pressed(boolean now) {
+            boolean pressed = now && !last;
+            last = now;
+            return pressed;
+        }
+    }
+
     @Override
     public void runOpMode() {
+        // Bulk reads: every motor value of a hub in one read per loop (cleared at the top of each loop)
+        hubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+
+        // ALLIANCE: the last auto's, until X (blue) or B (red) is pressed during INIT
+        setAlliance(PoseStorage.isRed);
+
         // DRIVE
         initDrive();
 
@@ -424,13 +526,21 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
         // Start reading the Limelight. This doesn't wait for it: if it is still booting, its data
         // starts when it's ready, and Play works either way (see LimelightLink).
-        limelight = new LimelightLink(hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME), PIPELINE_INDEX);
+        limelight = LimelightLink.create(hardwareMap, LIMELIGHT_NAME, PIPELINE_INDEX);
 
-        // Until Play: show whether the Limelight is sending data. The turret and the flippers already went
-        // to their start positions above; everything else (search, motor, drive, intake) waits for Play.
+        // ODOMETRY, only if an auto saved where it ended (for the turret's search toward the HIVE)
+        initOdometry();
+
+        // Until Play: pick the alliance, show whether the Limelight is sending data. The turret and the
+        // flippers already went to their start positions above; everything else waits for Play.
         while (opModeInInit()) {
+            for (LynxModule hub : hubs) hub.clearBulkCache();
+            if (gamepad1.x || gamepad2.x) setAlliance(false);
+            if (gamepad1.b || gamepad2.b) setAlliance(true);
             limelight.read();
-            telemetry.addData("Status", "Ready. Press Play to drive. LT starts the motor spin.");
+            telemetry.addLine(String.format(">> %s ALLIANCE (tags %s)   X = BLUE, B = RED",
+                    redAlliance ? "RED" : "BLUE", idsText(targetTagIds, " or ")));
+            telemetry.addData("Odometry", odometryText);
             telemetry.addData("Limelight", limelight.statusText());
             telemetry.addData("Light", lightText());
             telemetry.addData("Auto RPM", rpmRuleText());
@@ -438,11 +548,12 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
                 telemetry.addLine("!! \"flipperLeft\" and \"flipperRight\" must both be in the Robot");
                 telemetry.addLine("!! Configuration. X skips the missing ones.");
             }
-            telemetry.addLine(BUTTONS_TEXT);
+            for (String line : CONTROLS_TEXT) telemetry.addLine(line);
             telemetry.update();
             sleep(50);
         }
         loopTimer.reset();
+        searchTimer.reset();
 
         // The motor spin stays off until LT is pressed. Don't count an LT that was already held
         // when Play was pressed.
@@ -450,11 +561,18 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         prevSpinStart = spinStartHeld();
         // The same for X: the flippers flip only on a new press after Play
         prevFlipperButton = flipperButtonHeld();
+        // Buttons held at Play don't count (the Edge detectors start "held")
 
         while (opModeIsActive()) {
+            // New motor readings for this loop (one bulk read per hub)
+            for (LynxModule hub : hubs) hub.clearBulkCache();
+
             // Seconds since the last loop, so servo speeds do not depend on how fast the loop runs
             double dt = Math.min(loopTimer.seconds(), MAX_LOOP_SEC);
             loopTimer.reset();
+
+            // ODOMETRY (reads the Pinpoint at most every 25 ms; nothing without a pose)
+            updateOdometry();
 
             // FLIPPERS (each press of X flips them up or down)
             updateFlippers();
@@ -462,25 +580,33 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             // DRIVE
             updateDrive();
 
-            // PART A: Limelight tag lock
+            // PART A: Limelight tag lock (or the turret by hand)
             lookForTag();
+            updateTurretButtons(dt);
 
-            switch (section) {
-                case SEARCH: section1Search(dt); break;
-                case ALIGN:  section2Align(dt);  break;
-                case LOCKED: section3Locked(dt); break;
+            if (!turretManual) {
+                switch (section) {
+                    case SEARCH: section1Search(dt); break;
+                    case ALIGN:  section2Align(dt);  break;
+                    case LOCKED: section3Locked(dt); break;
+                }
             }
 
             camServo.setPosition(servoPosition);
-            setLight(lightColor());
 
-            // PART B: Motor speed from tag distance (LT starts it, LB stops it)
+            // PART B: Motor speed from tag distance (LT starts it, LB stops it), presets and trim
+            updateRpmButtons();
             updateMotor();
+            updateReady();
+            setLight(lightColor());
 
             // INTAKE (RT runs it, RB runs it backwards)
             updateIntake();
 
-            showTelemetry();
+            if (getRuntime() - lastTelemetrySec >= TELEMETRY_PERIOD_SEC) {
+                lastTelemetrySec = getRuntime();
+                showTelemetry();
+            }
         }
 
         setDriverPowerZERO();
@@ -495,8 +621,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =====================================================================================
     private boolean intakeInHeld()  { return gamepad1.right_trigger > TRIGGER_PRESSED; }  // RT
     private boolean intakeOutHeld() { return gamepad1.right_bumper; }                     // RB
-    private boolean spinStartHeld() { return gamepad1.left_trigger > TRIGGER_PRESSED; }   // LT
-    private boolean spinStopHeld()  { return gamepad1.left_bumper; }                      // LB
+    private boolean spinStartHeld() { return gamepad1.left_trigger > TRIGGER_PRESSED      // LT (either gamepad)
+                                          || gamepad2.left_trigger > TRIGGER_PRESSED; }
+    private boolean spinStopHeld()  { return gamepad1.left_bumper || gamepad2.left_bumper; } // LB (either gamepad)
     private boolean fastHeld()      { return gamepad1.b; }                                // B (hold)
     private boolean flipperButtonHeld() { return gamepad1.x; }                            // X (press)
 
@@ -688,16 +815,20 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         }
 
         if (motorMode != MotorMode.STOPPED) {
+            double baseRpm;
             if (haveDistance) {
                 // Speed from the distance. With no distance this loop (tag out of view), this is the
                 // speed for the last distance measured, so the motor keeps its speed.
-                targetRpm = Range.clip(ShooterRpmTable.autoRpmForFloorDistance(smoothedDistanceIn), 0.0, MAX_RPM);
+                baseRpm = ShooterRpmTable.autoRpmForFloorDistance(smoothedDistanceIn);
                 motorMode = (rawDistanceIn > 0.0) ? MotorMode.AUTO : MotorMode.HOLDING;
             } else {
                 // No distance measured yet since Play (no Limelight, or no tag seen yet)
                 motorMode = MotorMode.WAITING_FOR_TAG;
-                targetRpm = DEFAULT_RPM;
+                baseRpm = DEFAULT_RPM;
             }
+            // A gamepad2 preset replaces the auto RPM; the trim adds to either
+            if (presetRpm > 0.0) baseRpm = presetRpm;
+            targetRpm = Range.clip(baseRpm + rpmTrim, 0.0, MAX_RPM);
         }
 
         if (motorMode == MotorMode.STOPPED) {
@@ -706,6 +837,40 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         } else {
             motor.setVelocity(rpmToTicksPerSec(targetRpm));
         }
+        actualRpm = ticksPerSecToRpm(motor.getVelocity());   // once per loop (bulk read)
+    }
+
+    /** D-pad up/down (either gamepad): trim. Gamepad2 A/B/Y: presets, X: back to auto RPM and trim 0. */
+    private void updateRpmButtons() {
+        if (gp1Up.pressed(gamepad1.dpad_up) | gp2Up.pressed(gamepad2.dpad_up)) {
+            rpmTrim = Math.min(rpmTrim + RPM_TRIM_STEP, MAX_RPM_TRIM);
+        }
+        if (gp1Down.pressed(gamepad1.dpad_down) | gp2Down.pressed(gamepad2.dpad_down)) {
+            rpmTrim = Math.max(rpmTrim - RPM_TRIM_STEP, -MAX_RPM_TRIM);
+        }
+        if (gp2A.pressed(gamepad2.a)) presetRpm = PRESET_RPM_NEAR;
+        if (gp2B.pressed(gamepad2.b)) presetRpm = PRESET_RPM_MID;
+        if (gp2Y.pressed(gamepad2.y)) presetRpm = PRESET_RPM_FAR;
+        if (gp2X.pressed(gamepad2.x)) {
+            presetRpm = 0.0;
+            rpmTrim = 0.0;
+        }
+    }
+
+    /**
+     * READY TO SHOOT: spinning, within AT_SPEED_TOLERANCE_RPM of the target, and the turret locked (only
+     * the speed counts while the Limelight is down or the turret is by hand). Rumbles once when it
+     * becomes ready.
+     */
+    private void updateReady() {
+        boolean atSpeed = motorMode != MotorMode.STOPPED && Math.abs(actualRpm - targetRpm) <= AT_SPEED_TOLERANCE_RPM;
+        boolean lockCounts = !turretManual && !limelight.isLost();
+        boolean ready = atSpeed && (!lockCounts || section == Section.LOCKED);
+        if (ready && !readyToShoot) {
+            gamepad1.rumbleBlips(2);
+            gamepad2.rumbleBlips(2);
+        }
+        readyToShoot = ready;
     }
 
     /**
@@ -782,8 +947,21 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             return;
         }
 
-        // No camera data: wait here instead of sweeping past a tag the camera cannot report
-        if (!limelightHasData) return;
+        // A short dropout: wait here instead of sweeping past a tag the camera cannot report. Once the
+        // Limelight has sent nothing for LimelightLink.LOST_SEC (or never has), keep searching anyway:
+        // the turret never sits dead, and it finds the tags as soon as the data comes back.
+        if (!limelightHasData && !limelight.isLost()) return;
+
+        // With a pose from the auto: point the camera at the HIVE by odometry for ODO_LOOK_SEC, then
+        // sweep for SWEEP_SEC (in case the pose is off), and so on. Always by odometry while the
+        // Limelight is down.
+        double odometryTarget = goingAround ? Double.NaN : odometryServoTarget();
+        searchingByOdometry = !Double.isNaN(odometryTarget)
+                && (limelight.isLost() || searchTimer.seconds() % (ODO_LOOK_SEC + SWEEP_SEC) < ODO_LOOK_SEC);
+        if (searchingByOdometry) {
+            moveTurretToward(odometryTarget, ODO_AIM_SPEED_DEG_PER_SEC, dt);
+            return;
+        }
 
         servoPosition += searchDirection * SEARCH_SPEED_DEG_PER_SEC * dt / SERVO_RANGE_DEG;
 
@@ -926,7 +1104,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
      */
     private boolean isWanted(int tagId) {
         boolean isTarget = false;
-        for (int targetId : TARGET_TAG_IDS) {
+        for (int targetId : targetTagIds) {
             if (tagId == targetId) isTarget = true;
         }
         return isTarget && (section == Section.SEARCH || inSameRow(tagId, followedTagId));
@@ -1003,7 +1181,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
      * inches. In a row of 4 the end tags are END_TAG_TO_MIDDLE_IN from the middle and the inner tags
      * half a spacing. 0 for a tag in no row.
      */
-    private static double inchesToRowMiddle(int tagId) {
+    private double inchesToRowMiddle(int tagId) {
         int[] row = rowOf(tagId);
         if (row == null) return 0.0;
         int place = placeInRow(row, tagId);
@@ -1014,8 +1192,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     }
 
     /** The row in TAG_ROWS that a tag is in, or null if it is in none. */
-    private static int[] rowOf(int tagId) {
-        for (int[] row : TAG_ROWS) {
+    private int[] rowOf(int tagId) {
+        for (int[] row : tagRows) {
             if (placeInRow(row, tagId) >= 0) return row;
         }
         return null;
@@ -1030,7 +1208,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     }
 
     /** True if two tags are the same tag, or are in the same row. */
-    private static boolean inSameRow(int tagA, int tagB) {
+    private boolean inSameRow(int tagA, int tagB) {
         if (tagA == tagB) return true;
         int[] row = rowOf(tagA);
         return row != null && row == rowOf(tagB);
@@ -1082,7 +1260,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         int spacings = placeInRow(row, last.getFiducialId()) - placeInRow(row, first.getFiducialId());
         boolean orderRight = first.getTargetXDegrees() < last.getTargetXDegrees();
         String text = String.format("tags %d and %d: %s", first.getFiducialId(), last.getFiducialId(),
-                orderRight ? "order OK" : "ORDER IS BACKWARDS (reverse this row in TAG_ROWS)");
+                orderRight ? "order OK" : "ORDER IS BACKWARDS (reverse this row in TagLockAndAutoRpm RED_TAG_ROWS/BLUE_TAG_ROWS)");
 
         Position cameraFromFirst = cameraFromTagInches(first);
         Position cameraFromLast = cameraFromTagInches(last);
@@ -1120,6 +1298,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     /** The light's color for what the camera is doing right now (see the LIGHT_ settings). */
     private double lightColor() {
+        // READY TO SHOOT: flashes green / white (4 times a second)
+        if (readyToShoot) return ((int) (getRuntime() * 8) % 2 == 0) ? RgbIndicatorLight.GREEN : RgbIndicatorLight.WHITE;
+        if (turretManual) return RgbIndicatorLight.VIOLET;   // turret by hand
         if (!limelightHasData) return LIGHT_NO_DATA;
         switch (section) {
             case ALIGN:  return LIGHT_ALIGNING;
@@ -1182,6 +1363,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     /** Back to Section 1, sweeping to the other side of the travel, ignoring tags until the middle. */
     private void goAroundTheOtherWay() {
+        searchTimer.reset();
         searchDirection = servoPosition <= SERVO_MIN_POS ? +1 : -1;
         goingAround = true;
         pastTheEndSec = 0;
@@ -1198,6 +1380,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     /** Back to Section 1, sweeping first toward the side where the tag was last seen. */
     private void goBackToSearch() {
+        searchTimer.reset();
         boolean lastSeenOnRight = aimTx > 0;
         searchDirection = (lastSeenOnRight == HIGHER_POSITION_TURNS_RIGHT) ? +1 : -1;
         followedTagId = NO_TAG;
@@ -1207,9 +1390,135 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     }
 
     // =====================================================================================
+    // ALLIANCE, ODOMETRY, TURRET BY HAND
+    // =====================================================================================
+
+    /** Red: tags 30-37, blue: tags 38-45 (the same rows as the autos). */
+    private void setAlliance(boolean red) {
+        redAlliance = red;
+        tagRows = red ? TagLockAndAutoRpm.RED_TAG_ROWS : TagLockAndAutoRpm.BLUE_TAG_ROWS;
+        int count = 0;
+        for (int[] row : tagRows) count += row.length;
+        targetTagIds = new int[count];
+        int i = 0;
+        for (int[] row : tagRows) for (int id : row) targetTagIds[i++] = id;
+    }
+
+    /** Starts the Pinpoint at the pose the auto saved, if it saved one recently. */
+    private void initOdometry() {
+        if (!PoseStorage.hasPose(POSE_MAX_AGE_SEC)) {
+            odometryText = "none (no auto in the last 5 min): the turret sweeps to search";
+            return;
+        }
+        try {
+            Pose2d start = PoseStorage.pose;
+            localizer = new PinpointLocalizer(hardwareMap, MecanumDrive.PARAMS.inPerTick, start);
+            odometryText = String.format("from the auto, %.0f s ago (x %.0f, y %.0f in): searches toward the HIVE",
+                    (System.currentTimeMillis() - PoseStorage.savedAtMs) / 1000.0, start.position.x, start.position.y);
+        } catch (Throwable e) {
+            localizer = null;
+            odometryText = "OFF (no \"pinpoint\"?): the turret sweeps to search";
+        }
+    }
+
+    private void updateOdometry() {
+        if (localizer == null || getRuntime() - lastOdometryUpdateSec < 0.025) return;
+        lastOdometryUpdateSec = getRuntime();
+        try {
+            localizer.update();
+        } catch (Throwable e) {
+            localizer = null;
+            odometryText = "OFF (Pinpoint stopped answering)";
+        }
+    }
+
+    /**
+     * The servo position that points the camera at the alliance's HIVE by odometry (the closest one to
+     * where the turret is, inside its travel), or NaN without a pose. Road Runner's heading is its
+     * front (the motorFront end), which is this TeleOp's BACK.
+     */
+    private double odometryServoTarget() {
+        if (localizer == null) return Double.NaN;
+        Pose2d pose = localizer.getPose();
+        double hiveX = redAlliance ? RED_HIVE_X : BLUE_HIVE_X;
+        double hiveY = redAlliance ? RED_HIVE_Y : BLUE_HIVE_Y;
+        double bearing = Math.atan2(hiveY - pose.position.y, hiveX - pose.position.x);
+        double teleOpFront = pose.heading.toDouble() + Math.PI;
+        double leftOfFrontDeg = Math.toDegrees(bearing - teleOpFront);       // + = to the left
+        double leftDegPerPosition = HIGHER_POSITION_TURNS_RIGHT ? -SERVO_RANGE_DEG : SERVO_RANGE_DEG;
+        double best = Double.NaN;
+        for (int turns = -2; turns <= 2; turns++) {
+            double position = SERVO_POS_FACING_FRONT + (leftOfFrontDeg + 360.0 * turns) / leftDegPerPosition;
+            if (position < SERVO_MIN_POS || position > SERVO_MAX_POS) continue;
+            if (Double.isNaN(best) || Math.abs(position - servoPosition) < Math.abs(best - servoPosition)) best = position;
+        }
+        return best;
+    }
+
+    private void moveTurretToward(double target, double degPerSec, double dt) {
+        double maxStep = degPerSec * dt / SERVO_RANGE_DEG;
+        servoPosition = Range.clip(servoPosition + Range.clip(target - servoPosition, -maxStep, maxStep),
+                SERVO_MIN_POS, SERVO_MAX_POS);
+    }
+
+    /**
+     * D-pad left/right (gamepad1) or the right stick (gamepad2) turn the turret by hand: turret MANUAL.
+     * Y (gamepad1) or the right stick button (gamepad2): back to AUTO, searching from where it is.
+     */
+    private void updateTurretButtons(double dt) {
+        double left = (gamepad1.dpad_left ? 1.0 : 0.0) - (gamepad1.dpad_right ? 1.0 : 0.0);
+        double stick = -gamepad2.right_stick_x;
+        if (Math.abs(stick) > STICK_DEADBAND) left += stick;
+        left = Range.clip(left, -1.0, 1.0);
+
+        if (gp1Y.pressed(gamepad1.y) | gp2Stick.pressed(gamepad2.right_stick_button)) {
+            turretManual = false;
+            followedTagId = NO_TAG;
+            goingAround = false;
+            clearFilter();
+            searchTimer.reset();
+            section = Section.SEARCH;
+            return;
+        }
+        manualHoldSec = (left != 0.0) ? manualHoldSec + dt : 0.0;
+        if (!turretManual && manualHoldSec >= MANUAL_ENTER_SEC) {
+            turretManual = true;
+            followedTagId = NO_TAG;   // any alliance tag in view still measures the distance
+            section = Section.SEARCH;
+        }
+        if (turretManual) {
+            double change = left * MANUAL_TURRET_DEG_PER_SEC * dt / SERVO_RANGE_DEG;
+            servoPosition = Range.clip(servoPosition + (HIGHER_POSITION_TURNS_RIGHT ? -change : change),
+                    SERVO_MIN_POS, SERVO_MAX_POS);
+        }
+    }
+
+    /** The top line of the Driver Hub: READY, or what it is waiting for. */
+    private String statusLine() {
+        String rpm = String.format("%.0f/%.0f RPM", actualRpm, targetRpm);
+        String limelightDown = limelight.isLost() ? " | LIMELIGHT DOWN: " + limelight.shortStatus() : "";
+        if (readyToShoot) {
+            return ">> READY TO SHOOT  " + rpm + (limelight.isLost() || turretManual ? " (aim by eye)" : "") + limelightDown;
+        }
+        if (motorMode == MotorMode.STOPPED) return ">> SPIN OFF: press LT" + limelightDown;
+        if (Math.abs(actualRpm - targetRpm) > AT_SPEED_TOLERANCE_RPM) return ">> WAIT: spinning up " + rpm + limelightDown;
+        if (section == Section.ALIGN) return ">> WAIT: turret aligning on the tags";
+        return ">> WAIT: turret searching for tags " + idsText(targetTagIds, " or ");
+    }
+
+    // =====================================================================================
     // Telemetry (all parts)
     // =====================================================================================
     private void showTelemetry() {
+        // The one line to look at
+        telemetry.addLine(statusLine());
+        telemetry.addData("Spin", "%s %.0f RPM (actual %.0f)%s%s", motorMode == MotorMode.STOPPED ? "OFF," : "target",
+                motorMode == MotorMode.STOPPED ? 0.0 : targetRpm, actualRpm,
+                presetRpm > 0.0 ? String.format(", PRESET %.0f", presetRpm) : ", auto",
+                rpmTrim != 0.0 ? String.format(", TRIM %+.0f", rpmTrim) : "");
+        telemetry.addData("Turret", "%s | %s", turretManual ? "MANUAL (Y = auto)" : "AUTO", turretText());
+        telemetry.addData("Alliance", "%s | Odometry: %s", redAlliance ? "RED" : "BLUE", odometryText);
+
         // DRIVE and INTAKE
         telemetry.addData("Drive", driveSpeedMult > 1.0 ? "FAST (B held)" : "normal");
         telemetry.addData("Intake", intakePower < 0.0 ? "BACKWARDS (RB)" : intakePower > 0.0 ? "IN (RT)" : "off");
@@ -1220,7 +1529,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         telemetry.addData("Limelight", limelight.statusText());
         switch (section) {
             case SEARCH:
-                telemetry.addData("Section", "1 - SEARCHING for AprilTag %s", idsText(TARGET_TAG_IDS, " or "));
+                telemetry.addData("Section", "1 - SEARCHING for AprilTag %s%s", idsText(targetTagIds, " or "),
+                        turretManual ? " (turret by hand)" : searchingByOdometry ? " (by odometry toward the HIVE)" : " (sweeping)");
                 break;
             case ALIGN:
                 telemetry.addData("Section", "2 - ALIGNING on %s", followedText());
@@ -1239,13 +1549,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             telemetry.addData("Aim", aimText());
         }
         telemetry.addData("Row check", rowCheck);
-
-        telemetry.addData("Turret", turretText());
         telemetry.addData("Light", lightText());
 
         // PART B: Motor
-        double actualRpm = ticksPerSecToRpm(motor.getVelocity());
-
         telemetry.addLine();
         if (rawDistanceIn > 0.0) {
             telemetry.addData("Floor distance", "%.1f in = %.0f cm (smoothed %.0f cm)", rawDistanceIn,
@@ -1273,7 +1579,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         telemetry.addData("Actual RPM", "%.0f", actualRpm);
 
         telemetry.addLine();
-        telemetry.addLine(BUTTONS_TEXT);
+        for (String line : CONTROLS_TEXT) telemetry.addLine(line);
 
         telemetry.update();
     }
