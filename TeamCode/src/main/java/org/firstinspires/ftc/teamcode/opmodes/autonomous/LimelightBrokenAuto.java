@@ -57,7 +57,7 @@ import java.util.Locale;
  *     time, while driving, waiting and shooting. Road Runner's Pinpoint position says where the HIVE is,
  *     so no camera is needed.
  *   - The spin motor's speed comes from the Pinpoint distance to the CELL it shoots at, through the same
- *     rule as the TeleOp (ShooterRpmTable.autoRpmForFloorDistance: 3700 RPM at 130 cm, 6 RPM per cm).
+ *     rule as the TeleOp (ShooterRpmTable.autoRpmForFloorDistance: 3800 RPM at 130 cm, 6 RPM per cm).
  *
  * WHAT IT DOES (red numbers; blue is the same turned 180 degrees around the field center)
  *   At INIT both flippers go UP and the turret goes to TURRET_HOLD_POS.
@@ -234,6 +234,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
             spinMotor.setDirection(SPIN_DIRECTION);
             spinMotor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
             spinMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            ShooterRpmTable.applySpinPidf(spinMotor);   // the shared speed control (USE_SPIN_PIDF)
             spinMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
             spinMotor.setPower(0.0);
         }

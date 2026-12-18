@@ -61,7 +61,7 @@ import java.util.List;
  * The camera turret needs no buttons: it finds the tags and aims at them by itself. If the Limelight
  *   sends nothing, it still searches (by odometry toward the alliance's HIVE when the auto's pose is
  *   known, else sweeping; see ODO_LOOK_SEC for the fallback to full sweeps) and the motor still spins
- *   at DEFAULT_RPM (3700) + trim.
+ *   at DEFAULT_RPM (3800) + trim.
  *
  * DRIVE - the drive from "OB TeleOp + Shooter (Velocity)", copied here unchanged: RobotStructure's
  *   motor setup and driveFromGamepad(), and the fast mode from that TeleOp's loop (held on B here,
@@ -87,8 +87,8 @@ import java.util.List;
  *   - The buttons: the motor does not spin until you press LT, and LB stops it.
  *   - The distance is measured to the middle of the tag's row, where the turret aims.
  *   While it spins, its speed comes from the floor distance (the auto RPM rule in ShooterRpmTable:
- *   3700 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer). Until the camera has
- *   measured a distance (no Limelight, or no tag seen yet) it spins at DEFAULT_RPM (3700). When the
+ *   3800 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer). Until the camera has
+ *   measured a distance (no Limelight, or no tag seen yet) it spins at DEFAULT_RPM (3800). When the
  *   tag is out of view, it keeps the speed for the last distance measured.
  *
  * INTAKE - two motors that always get the same power: RT runs them, RB runs them backwards.
@@ -181,6 +181,11 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     // "At speed": the actual RPM is this close to the target (the same as the auto)
     private static final double AT_SPEED_TOLERANCE_RPM = 100.0;
+
+    // Spin check: the Driver Hub warns once the actual speed has stayed more than SPIN_CHECK_RPM away from
+    // the target for SPIN_CHECK_SEC (longer than a spin-up takes)
+    private static final double SPIN_CHECK_RPM = 250.0;
+    private static final double SPIN_CHECK_SEC = 3.0;
 
     // The Driver Hub is updated this often (building the text every loop slows the loop)
     private static final double TELEMETRY_PERIOD_SEC = 0.1;
@@ -368,7 +373,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // Limelight, or no tag seen yet). Shared by all the shooting programs: change it in ShooterRpmTable.
     private static final double DEFAULT_RPM = ShooterRpmTable.DEFAULT_RPM;
 
-    // The speed for a distance comes from ShooterRpmTable.autoRpmForFloorDistance(): 3700 RPM at
+    // The speed for a distance comes from ShooterRpmTable.autoRpmForFloorDistance(): 3800 RPM at
     // 130 cm, 6 RPM more per cm farther and 6 less per cm closer. Change it there (the autos use it too).
 
     // Smooths out jitter in the distance reading so the motor speed does not wobble.
@@ -444,6 +449,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private double lightWanted = Double.NaN;          // the color lightColor() asks for (see LIGHT_SETTLE_SEC)
     private double lightWantedSinceSec = 0.0;         // ... since when
     private double readySec = 0.0;                    // how long the READY conditions have held in a row
+    private double spinOffSec = 0.0;                  // how long the actual speed has been SPIN_CHECK_RPM off
+    private String spinPidfText = "";                 // the spin motor's speed-control numbers (read at INIT)
     private double servoSent = Double.NaN;            // the position last sent to camServo
     private double spinSentTps = Double.NaN;          // the velocity last sent to the spin motor (NaN: stopped)
     private double spinSentSec = -1.0;
@@ -553,6 +560,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         motor.setDirection(MOTOR_DIRECTION);
         motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        ShooterRpmTable.applySpinPidf(motor);   // the shared speed control (USE_SPIN_PIDF)
+        spinPidfText = ShooterRpmTable.spinPidfText(motor);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         motor.setMotorDisable();   // output off: coasts (setPower(0) here asks for 0 RPM and brakes)
 
@@ -856,7 +865,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =====================================================================================
     // PART B - AUTO RPM FROM TAG DISTANCE
     // LT starts the motor, LB stops it. While it runs, the speed comes from the floor distance
-    // (ShooterRpmTable.autoRpmForFloorDistance: 3700 RPM at 130 cm, +-6 RPM per cm).
+    // (ShooterRpmTable.autoRpmForFloorDistance: 3800 RPM at 130 cm, +-6 RPM per cm).
     // =====================================================================================
     private void updateMotor() {
         // Measure the distance every loop (even while stopped) so the Driver Station shows it,
@@ -864,7 +873,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         measureDistance();
 
         // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
-        // distance and go back to DEFAULT_RPM (3700). A shorter dropout keeps the speed.
+        // distance and go back to DEFAULT_RPM (3800). A shorter dropout keeps the speed.
         if (limelight.isLost()) haveDistance = false;
 
         // Edge detection: only react on the moment LT goes from let go -> pressed
@@ -947,6 +956,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         boolean lockCounts = camServo != null && !turretManual && !limelight.isLost();
         boolean ready = atSpeed && (!lockCounts || section == Section.LOCKED);
         readySec = ready ? readySec + dt : 0.0;
+        spinOffSec = (motorMode != MotorMode.STOPPED && Math.abs(actualRpm - targetRpm) > SPIN_CHECK_RPM) ? spinOffSec + dt : 0.0;
         boolean show = ready && (readyToShoot || readySec >= READY_CONFIRM_SEC);
         if (show && !readyToShoot) {
             gamepad1.rumbleBlips(2);
@@ -1642,6 +1652,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private void showTelemetry() {
         // The one line to look at
         telemetry.addLine(statusLine());
+        if (spinOffSec >= SPIN_CHECK_SEC) telemetry.addLine(spinCheckText());
         telemetry.addData("Spin", "%s %.0f RPM (actual %.0f)%s%s", motorMode == MotorMode.STOPPED ? "OFF," : "target",
                 motorMode == MotorMode.STOPPED ? 0.0 : targetRpm, actualRpm,
                 presetRpm > 0.0 ? String.format(", PRESET %.0f", presetRpm) : ", auto",
@@ -1712,11 +1723,22 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         }
         telemetry.addData("Target RPM", "%.0f", motorMode == MotorMode.STOPPED ? 0.0 : targetRpm);
         telemetry.addData("Actual RPM", "%.0f", actualRpm);
+        telemetry.addData("Spin control", spinPidfText);
 
         telemetry.addLine();
         for (String line : CONTROLS_TEXT) telemetry.addLine(line);
 
         telemetry.update();
+    }
+
+    /** Why the actual speed has stayed away from the target (see SPIN_CHECK_RPM), for the Driver Hub. */
+    private String spinCheckText() {
+        if (Math.abs(actualRpm) < 50.0) {
+            return "!! SPIN MOTOR READS 0 RPM while it should spin: check spinMotor's encoder cable";
+        }
+        return String.format("!! SPIN %s: actual %.0f, target %.0f RPM for %.0f s. Check the motor type of \"%s\""
+                        + " in the Robot Configuration (goBILDA 6000 RPM) and SPIN_PIDF in ShooterRpmTable",
+                actualRpm > targetRpm ? "TOO FAST" : "TOO SLOW", actualRpm, targetRpm, spinOffSec, MOTOR_NAME);
     }
 
     /** How far the turret has turned from its start: "245 of 360 deg from start (servo 0.763)". */

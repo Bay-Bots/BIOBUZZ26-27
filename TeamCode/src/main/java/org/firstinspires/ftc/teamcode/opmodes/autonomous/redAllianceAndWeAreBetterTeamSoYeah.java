@@ -33,7 +33,7 @@ import java.util.Locale;
  * WHAT IT DOES
  *   From START to the end, the turret aims at the tags, the same as OB TeleOp Consolidated (see
  *   TagLockAndAutoRpm). The spin motor's speed is the auto RPM, like the TeleOp's: from the floor
- *   distance (3700 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer), and 3700 RPM
+ *   distance (3800 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer), and 3800 RPM
  *   until the Limelight has measured a distance. At INIT both flippers go UP.
  *   1.  The turret starts aiming at START.
  *   2.  shootAllBalls(): the spin motor starts, and it waits until the turret is locked on (green

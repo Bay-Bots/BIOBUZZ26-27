@@ -459,5 +459,5 @@ Road Runner FTC 0.1.25 needs SDK 10.0 or newer. It hasn't been tested on this ro
 - **Added** MeepMeep (`MeepMeepTesting/`, plus the `MeepMeep` run configuration in `.run/`), the example
   auto, and this guide.
 - **Restored `opmodes/ShooterRpmTable.java`.** It was deleted on Dec 1, but other programs still used it.
-  It now holds `DEFAULT_RPM` (3700) and the auto RPM rule (3700 RPM at 130 cm floor distance, ±6 RPM per
+  It now holds `DEFAULT_RPM` (3800) and the auto RPM rule (3800 RPM at 130 cm floor distance, ±6 RPM per
   cm) for every shooting program, so don't delete it.
