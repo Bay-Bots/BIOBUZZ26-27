@@ -54,7 +54,6 @@ Nothing moves until Play and a stick or X. The first time you move a flipper it 
 | D-pad up / down | save where the LEFT flipper is as its UP / DOWN |
 | Y / A | save where the RIGHT flipper is as its UP / DOWN |
 | X | test: flip both to their other saved position (UP / DOWN), like X here |
-| B (hold 1.5 s) | RESET: forget all 4 saved positions (every program goes back to the defaults; the flippers don't move) |
 
 Each save is written right away (the `Last` line says `SAVED`). The top line says what to do next.
 

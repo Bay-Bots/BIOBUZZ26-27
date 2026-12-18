@@ -24,9 +24,6 @@ import java.util.Locale;
  *   D-pad up / down       save where the LEFT flipper is as its UP / DOWN position
  *   Y / A                 save where the RIGHT flipper is as its UP / DOWN position
  *   X                     test: flip both to their other saved position (UP <-> DOWN), like X in the TeleOp
- *   B (hold 1.5 s)        RESET: forget all 4 saved positions, so every program goes back to the defaults in
- *                         Flippers.java. A hold, not a tap, so a bumped button can't wipe them. The flippers
- *                         don't move.
  *
  * HOW TO
  *   1. INIT, then PLAY.
@@ -55,8 +52,6 @@ public class FlipperPositionSetup extends LinearOpMode {
     // A saved UP and DOWN closer together than this (servo position) get a warning: that flipper would
     // barely move. 0.02 is 6 degrees on a 300-degree servo.
     private static final double MIN_TRAVEL = 0.02;
-    // How long B must be held to reset (forget) all four saved positions
-    private static final double RESET_HOLD_SEC = 1.5;
 
     private Flippers flippers;
     // Where each servo was sent, [side]. NaN = this program hasn't moved it yet, so where it is isn't known.
@@ -68,10 +63,6 @@ public class FlipperPositionSetup extends LinearOpMode {
 
     private final Edge dpadUp = new Edge(), dpadDown = new Edge(), buttonY = new Edge(), buttonA = new Edge();
     private final Edge buttonX = new Edge();
-    // When B started being held (NaN: not held), and whether this hold already reset (let go to reset again).
-    // Starts "done" so a B held at PLAY doesn't count.
-    private double resetHeldSince = Double.NaN;
-    private boolean resetDoneThisHold = true;
 
     /** Rising-edge detector for a button (the same as OB TeleOp Consolidated's). */
     private static final class Edge {
@@ -116,9 +107,6 @@ public class FlipperPositionSetup extends LinearOpMode {
             // TEST: what X does in the TeleOp, with the positions saved so far
             if (buttonX.pressed(gamepad1.x)) testFlip();
 
-            // RESET: hold B
-            updateReset(gamepad1.b, now);
-
             telemetry.addLine(">> " + nextStep());
             telemetry.addData("Last", last);
             showPositions();
@@ -157,29 +145,6 @@ public class FlipperPositionSetup extends LinearOpMode {
                     flippers.savedCount());
         } catch (Exception e) {
             last = "!! COULDN'T SAVE " + side + " " + flip + ": " + e.getMessage();
-        }
-    }
-
-    /** B held for RESET_HOLD_SEC: forgets all four saved positions (once per hold). */
-    private void updateReset(boolean held, double now) {
-        if (!held) {
-            resetHeldSince = Double.NaN;
-            resetDoneThisHold = false;
-            return;
-        }
-        if (resetDoneThisHold) return;
-        if (Double.isNaN(resetHeldSince)) resetHeldSince = now;
-        double left = RESET_HOLD_SEC - (now - resetHeldSince);
-        if (left > 0.0) {
-            last = String.format(Locale.US, "Keep holding B to RESET all 4 saved positions: %.1f s", left);
-            return;
-        }
-        resetDoneThisHold = true;
-        try {
-            flippers.clearSaved();
-            last = "RESET: all 4 saved positions forgotten. Every program uses the defaults until you save new ones";
-        } catch (Exception e) {
-            last = "!! COULDN'T RESET: " + e.getMessage();
         }
     }
 
@@ -278,7 +243,6 @@ public class FlipperPositionSetup extends LinearOpMode {
         telemetry.addLine("Left stick: move LEFT    D-pad up / down: save LEFT as UP / DOWN");
         telemetry.addLine("Right stick: move RIGHT  Y / A: save RIGHT as UP / DOWN");
         telemetry.addLine("X: flip both to their other saved position (UP <-> DOWN), like X in the TeleOp");
-        telemetry.addLine("Hold B 1.5 s: RESET (forget all 4 saved positions)");
     }
 
     /** A position for the Driver Hub, and whether it is saved. */

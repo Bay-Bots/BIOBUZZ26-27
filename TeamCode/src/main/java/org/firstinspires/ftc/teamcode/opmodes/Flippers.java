@@ -167,19 +167,6 @@ public class Flippers {
         saved[side.ordinal()][forFlip.ordinal()] = rounded;   // only once it is in the file
     }
 
-    /**
-     * Forgets all four saved positions: deletes the file, so every program goes back to the defaults in this
-     * file from its next INIT. For Flipper Position Setup's reset (hold B).
-     */
-    public void clearSaved() throws IOException {
-        File file = file();
-        //noinspection ResultOfMethodCallIgnored
-        new File(file.getPath() + ".tmp").delete();
-        if (file.exists() && !file.delete()) throw new IOException("couldn't delete " + file.getPath());
-        for (double[] row : saved) Arrays.fill(row, Double.NaN);
-        readProblem = "";
-    }
-
     /** -1 if this servo turns toward lower positions to go DOWN, +1 if higher (FLIPPER_*_DOWN_WAY). */
     public static int downWay(Side side) {
         return side == Side.LEFT ? FLIPPER_LEFT_DOWN_WAY : FLIPPER_RIGHT_DOWN_WAY;
