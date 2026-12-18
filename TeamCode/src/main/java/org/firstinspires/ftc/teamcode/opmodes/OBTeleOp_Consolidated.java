@@ -55,8 +55,8 @@ import java.util.List;
  *   Right stick (left/right) turn the turret by hand    Right stick button: turret back to AUTO
  *
  * READY TO SHOOT = the motor is within AT_SPEED_TOLERANCE_RPM of its target and the turret is locked
- *   (or the Limelight is down / the turret is manual, so only the speed counts). Both gamepads rumble
- *   twice, the light flashes green/white, and the top line of the Driver Hub says READY.
+ *   (or the Limelight is down / the turret is manual, so only the speed counts), for READY_CONFIRM_SEC.
+ *   Both gamepads rumble twice, the light turns steady green, and the top line of the Driver Hub says READY.
  *
  * The camera turret needs no buttons: it finds the tags and aims at them by itself. If the Limelight
  *   sends nothing, it still searches (by odometry toward the alliance's HIVE when the auto's pose is
@@ -76,8 +76,9 @@ import java.util.List;
  *     the turret follows, it aims at the middle of the row (halfway between the row's 2nd and 3rd
  *     tags), not at the tag itself. See TAG_ROWS and TAG_SPACING_IN.
  *   From Play, the turret searches until it sees a tag, turns to aim at the middle of that tag's
- *   row, and stays locked on. The RGB light shows red while searching, yellow while turning to
- *   aim, green when locked, and is off while the Limelight is not sending data.
+ *   row, and stays locked on. The RGB light never flashes: steady green READY TO SHOOT, yellow aiming
+ *   (aligning, or locked while the motor isn't at speed), red searching, violet turret by hand, and off
+ *   once the Limelight has sent nothing for 2 s.
  *   The Limelight never holds up INIT or PLAY (see LimelightLink): if it is still booting, the
  *   turret waits and starts once the data comes. The Driver Station's "Limelight" line says whether
  *   the data is coming, and counts dropouts.
@@ -188,7 +189,11 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // DRIVE (copied from RobotStructure, unchanged)
     // =========================
     // --- Tunables ---
-    private static final double DEADBAND = 0.05;  // stick deadzone
+    // Stick deadzone. It was 0.05: a gamepad stick that rests a little off center (0.1 or more is common
+    // on a worn gamepad) then drove the robot slowly forward by itself. Inside the deadzone a stick counts
+    // as centered; past it the power starts from 0, so there is no jump. The INIT screen warns if a stick
+    // of gamepad 1 rests past it, and the Driver Hub's "Gamepad 1" line shows what the sticks read.
+    private static final double DEADBAND = 0.15;
     private static final double EXPO_DRIVE = 2.0; // >1 softens low-end; 1.0 = linear
 
     // +20% turning speed
@@ -333,10 +338,21 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =========================
     // PART A: RGB indicator light, the color for each section (any color from RgbIndicatorLight)
     // =========================
-    private static final double LIGHT_NO_DATA   = RgbIndicatorLight.OFF;     // Limelight not sending data
+    // The light never flashes: one steady color at a time.
+    private static final double LIGHT_READY     = RgbIndicatorLight.GREEN;   // READY TO SHOOT
+    private static final double LIGHT_AIMING    = RgbIndicatorLight.YELLOW;  // Section 2 or 3, but not READY yet
     private static final double LIGHT_SEARCHING = RgbIndicatorLight.RED;     // Section 1: looking for a tag
-    private static final double LIGHT_ALIGNING  = RgbIndicatorLight.YELLOW;  // Section 2: centering on the tag
-    private static final double LIGHT_LOCKED    = RgbIndicatorLight.GREEN;   // Section 3: locked on the tag
+    private static final double LIGHT_MANUAL    = RgbIndicatorLight.VIOLET;  // turret by hand, not READY
+    private static final double LIGHT_NO_DATA   = RgbIndicatorLight.OFF;     // no Limelight data for 2 s
+    // Any change but to READY waits until the new color has been asked for this long in a row, so a
+    // dropped camera frame or a tag seen for a moment can't make the light flicker
+    private static final double LIGHT_SETTLE_SEC = 0.3;
+
+    // READY needs the speed within AT_SPEED_TOLERANCE_RPM (and the lock) for READY_CONFIRM_SEC in a row.
+    // Once READY, it stays READY until the speed is off by more than READY_EXIT_RPM, so a speed wobbling
+    // around the tolerance can't flick READY (the light and the rumble) on and off.
+    private static final double READY_CONFIRM_SEC = 0.3;
+    private static final double READY_EXIT_RPM = 200.0;
 
     private static final int NO_TAG = -1;
 
@@ -425,6 +441,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private String rowCheck = "needs 2 tags of one row in view";   // the last "Row check" result
 
     private double lightShowing = Double.NaN;         // the color last sent to the light (NaN: none yet)
+    private double lightWanted = Double.NaN;          // the color lightColor() asks for (see LIGHT_SETTLE_SEC)
+    private double lightWantedSinceSec = 0.0;         // ... since when
+    private double readySec = 0.0;                    // how long the READY conditions have held in a row
     private double servoSent = Double.NaN;            // the position last sent to camServo
     private double spinSentTps = Double.NaN;          // the velocity last sent to the spin motor (NaN: stopped)
     private double spinSentSec = -1.0;
@@ -579,6 +598,12 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             if (camServo == null) {
                 telemetry.addLine("!! NO \"" + CAM_SERVO_NAME + "\" (Servo) IN THE ROBOT CONFIGURATION: the turret can't turn");
             }
+            double stickRest = Math.max(Math.abs(gamepad1.left_stick_x),
+                    Math.max(Math.abs(gamepad1.left_stick_y), Math.abs(gamepad1.right_stick_x)));
+            if (stickRest > DEADBAND) {
+                telemetry.addLine(String.format("!! GAMEPAD 1 STICK READS %.2f. If nobody is touching it, the stick"
+                        + " drifts past the deadzone (%.2f) and the robot will creep: use another gamepad.", stickRest, DEADBAND));
+            }
             for (String line : CONTROLS_TEXT) telemetry.addLine(line);
             telemetry.update();
             sleep(50);
@@ -628,8 +653,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             // PART B: Motor speed from tag distance (LT starts it, LB stops it), presets and trim
             updateRpmButtons();
             updateMotor();
-            updateReady();
-            setLight(lightColor());
+            updateReady(dt);
+            updateLight();
 
             // INTAKE (RT runs it, RB runs it backwards)
             updateIntake();
@@ -678,6 +703,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         motorFrontRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         motorBackLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         motorBackRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+
+        // The sticks set the wheel powers directly. Set the mode here, so a mode left over from another
+        // program (a motor mode stays on the hub between programs) can't keep the wheels turning.
+        for (DcMotorEx wheel : new DcMotorEx[] { motorFrontRight, motorFrontLeft, motorBackRight, motorBackLeft }) {
+            wheel.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            wheel.setPower(0.0);
+        }
     }
 
     /** The drive code from OB TeleOp + Shooter's loop(): hold B (X there) for fast mode. */
@@ -768,8 +800,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         setDriverMotorPower(fr / max, fl / max, br / max, bl / max);
     }
 
+    /** 0 inside the deadband; past it, scaled so the output starts at 0 and still reaches 1 at full stick. */
     private static double applyDeadband(double v, double d) {
-        return (Math.abs(v) < d) ? 0.0 : v;
+        if (Math.abs(v) < d) return 0.0;
+        return Math.signum(v) * (Math.abs(v) - d) / (1.0 - d);
     }
 
     /** expo = sign(x)*|x|^p; p>=1.0 */
@@ -903,18 +937,22 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     /**
      * READY TO SHOOT: spinning, within AT_SPEED_TOLERANCE_RPM of the target, and the turret locked (only
-     * the speed counts while the Limelight is down or the turret is by hand). Rumbles once when it
-     * becomes ready.
+     * the speed counts while the Limelight is down or the turret is by hand), for READY_CONFIRM_SEC in a
+     * row. Once READY, the speed may be off by up to READY_EXIT_RPM before it stops being READY. Rumbles
+     * once when it becomes ready.
      */
-    private void updateReady() {
-        boolean atSpeed = motorMode != MotorMode.STOPPED && Math.abs(actualRpm - targetRpm) <= AT_SPEED_TOLERANCE_RPM;
+    private void updateReady(double dt) {
+        double tolerance = readyToShoot ? READY_EXIT_RPM : AT_SPEED_TOLERANCE_RPM;
+        boolean atSpeed = motorMode != MotorMode.STOPPED && Math.abs(actualRpm - targetRpm) <= tolerance;
         boolean lockCounts = camServo != null && !turretManual && !limelight.isLost();
         boolean ready = atSpeed && (!lockCounts || section == Section.LOCKED);
-        if (ready && !readyToShoot) {
+        readySec = ready ? readySec + dt : 0.0;
+        boolean show = ready && (readyToShoot || readySec >= READY_CONFIRM_SEC);
+        if (show && !readyToShoot) {
             gamepad1.rumbleBlips(2);
             gamepad2.rumbleBlips(2);
         }
-        readyToShoot = ready;
+        readyToShoot = show;
     }
 
     /**
@@ -1362,17 +1400,27 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         servoPosition = Range.clip(servoPosition + positionChange, SERVO_MIN_POS, SERVO_MAX_POS);
     }
 
-    /** The light's color for what the camera is doing right now (see the LIGHT_ settings). */
+    /**
+     * The light's color right now (see the LIGHT_ settings): steady green READY, yellow aiming, red
+     * searching, violet turret by hand, off with no Limelight data for 2 s. A short dropout (a late camera
+     * frame) keeps the color: only LimelightLink.isLost() turns the light off.
+     */
     private double lightColor() {
-        // READY TO SHOOT: flashes green / white (4 times a second)
-        if (readyToShoot) return ((int) (getRuntime() * 8) % 2 == 0) ? RgbIndicatorLight.GREEN : RgbIndicatorLight.WHITE;
-        if (turretManual) return RgbIndicatorLight.VIOLET;   // turret by hand
-        if (!limelightHasData) return LIGHT_NO_DATA;
-        switch (section) {
-            case ALIGN:  return LIGHT_ALIGNING;
-            case LOCKED: return LIGHT_LOCKED;
-            default:     return LIGHT_SEARCHING;
+        if (readyToShoot) return LIGHT_READY;
+        if (turretManual) return LIGHT_MANUAL;
+        if (limelight.isLost()) return LIGHT_NO_DATA;
+        return section == Section.SEARCH ? LIGHT_SEARCHING : LIGHT_AIMING;
+    }
+
+    /** Shows lightColor(): READY at once (updateReady already confirmed it), other changes after LIGHT_SETTLE_SEC. */
+    private void updateLight() {
+        double color = lightColor();
+        double now = getRuntime();
+        if (color != lightWanted) {
+            lightWanted = color;
+            lightWantedSinceSec = now;
         }
+        if (color == LIGHT_READY || now - lightWantedSinceSec >= LIGHT_SETTLE_SEC) setLight(color);
     }
 
     /** Sends a color to the RGB indicator light, if there is one (only when the color changes). */
@@ -1604,6 +1652,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
         // DRIVE and INTAKE
         telemetry.addData("Drive", driveSpeedMult > 1.0 ? "FAST (B held)" : "normal");
+        telemetry.addData("Gamepad 1", "left stick x %.2f y %.2f, right stick x %.2f (under %.2f counts as centered)",
+                gamepad1.left_stick_x, gamepad1.left_stick_y, gamepad1.right_stick_x, DEADBAND);
         telemetry.addData("Intake", intakePower < 0.0 ? "BACKWARDS (RB)" : intakePower > 0.0 ? "IN (RT)" : "off");
         telemetry.addData("Flippers", flipperText());
 

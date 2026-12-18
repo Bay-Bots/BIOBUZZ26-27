@@ -92,9 +92,9 @@ public class MeepMeepTesting {
                 // 4) Leave moving down and to the right (-45), away from the wall element in front of the
                 //    robot.
                 .setTangent(Math.toRadians(-45))
-                // 5) Spline to the third spot (-47.1, -57.6), turning counter-clockwise from -180 to -90 on
+                // 5) Spline to the third spot (-51, -57), turning counter-clockwise from -180 to -90 on
                 //    the way. It gets there moving toward -y (the last -90), front first.
-                .splineToLinearHeading(new Pose2d(-47.1, -57.6, Math.toRadians(-90)), Math.toRadians(-90))
+                .splineToLinearHeading(new Pose2d(-51, -57, Math.toRadians(-90)), Math.toRadians(-90))
                 .build();
         // =============================== PATH END ===============================
 

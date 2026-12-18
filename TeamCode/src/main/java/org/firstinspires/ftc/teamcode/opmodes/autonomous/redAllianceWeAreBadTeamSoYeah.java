@@ -32,18 +32,19 @@ import java.util.Locale;
  *   At INIT both flippers go UP (like the shooting auto).
  *   1. Waits START_DELAY_SEC (0 s), so a partner can go first. Raise it if you'd get in their way.
  *   2. Drives off the +x wall, passes under the HIVE frame at y = -42, and stops in the red LOADING ZONE
- *      with its center at PARK (-36, -60). It never turns: the heading stays 0 the whole way (mecanum can
+ *      with its center at PARK (-21, -57). It never turns: the heading stays 0 the whole way (mecanum can
  *      drive sideways and backwards). About 4 seconds of driving.
  *
  *   Start   (62.3, -11.6)   heading 0   front (motorFront end) against the +x wall, same as the shooting auto
  *   Under   (10, -42)       heading 0   below the HIVE frame (its bottom edge is at y = -25)
- *   Park    (-36, -60)      heading 0   in the red LOADING ZONE
+ *   Park    (-21, -57)      heading 0   one corner (one wheel) in the red LOADING ZONE
  *
  * PARK = 5 points in AUTO (game manual 10.5.4): the robot must be at least partly inside its own
  * alliance's LOADING ZONE. The red LOADING ZONE is the red-taped box, about 23 in wide and 11 in deep,
  * against the -y wall (the red ALLIANCE AREA's wall) on the -x side: x from about -48 to -24, y from -72
- * to about -61. Parked at (-36, -60), an 18" robot covers x -45 to -27 (all inside the box) and y -69
- * to -51, so its back 8 inches are inside, with 3 inches to spare from the wall.
+ * to about -61. Parked at (-21, -57), an 18" robot covers x -30 to -12 and y -66 to -48: only its corner
+ * nearest the box (about 6 by 5 in, one wheel) is inside, at the box's +x end, so the partner has the
+ * rest of the box. That wheel is about 3 in inside the tape both ways.
  *
  * Hardware: the drive and the Pinpoint (Road Runner), and the flippers "flipperLeft" / "flipperRight"
  * (optional). The Limelight, turret, spin motor and intake are not used.
@@ -63,9 +64,9 @@ public class redAllianceWeAreBadTeamSoYeah extends LinearOpMode {
     // Where the robot starts: the same as redAllianceAndWeAreBetterTeamSoYeah.
     public static final Pose2d START_POSE = new Pose2d(62.3, -11.6, Math.toRadians(0));
 
-    // Where the robot's center stops: inside the red LOADING ZONE (see the top of this file).
-    // Lower y (like -61) goes deeper into the box but closer to the wall; -60 leaves 3 in.
-    private static final Vector2d PARK = new Vector2d(-36, -60);
+    // Where the robot's center stops: only one corner (one wheel) in the red LOADING ZONE, so the partner
+    // has room (see the top of this file). Each inch toward -x or -y puts more of the robot in the box.
+    private static final Vector2d PARK = new Vector2d(-21, -57);
 
     // Seconds to wait after START before driving, so a partner can go first. 0 = go right away.
     // Keep it under about 20: the drive takes about 4 seconds and AUTO is 30.
