@@ -40,6 +40,8 @@ import java.util.Locale;
  *   3. The same for the RIGHT flipper: right stick, then Y for UP and A for DOWN.
  *   4. Press X a few times: both flippers flip DOWN and UP the way the TeleOp and the autos will flip them.
  *      To fix a position, move that flipper from there with its stick and save it again.
+ * The top line walks through all four in this order every run; positions saved in an earlier run show as
+ * "saved earlier" (the other programs still use them until you replace them).
  * Each save goes into the file right away (the "Last" line says so), so you can stop at any time. The top
  * line of the Driver Hub says what to do next.
  *
@@ -70,6 +72,10 @@ public class FlipperPositionSetup extends LinearOpMode {
     // flipper toward UP. Worked out once at INIT, so the sticks never change direction while it runs.
     private final int[] upWay = new int[2];
     private String last = "nothing yet";   // what the last button did, for the Driver Hub
+    // Which positions were saved in THIS run, [side][flip]. The top line walks through all four in order
+    // (LEFT UP, LEFT DOWN, RIGHT UP, RIGHT DOWN) by these, so positions saved in an earlier run don't make it
+    // skip ahead: they show as "saved earlier" and still count for the other programs until replaced.
+    private final boolean[][] savedThisRun = new boolean[2][2];
 
     private final Edge dpadUp = new Edge(), dpadDown = new Edge(), buttonY = new Edge(), buttonA = new Edge();
     private final Edge buttonX = new Edge();
@@ -162,6 +168,7 @@ public class FlipperPositionSetup extends LinearOpMode {
         }
         try {
             flippers.save(side, flip, position[i]);
+            savedThisRun[i][flip.ordinal()] = true;
             // The file keeps 4 decimals: send the servo to exactly what was saved (a tiny change, if any)
             position[i] = flippers.position(side, flip);
             flippers.moveTo(side, position[i]);
@@ -194,6 +201,7 @@ public class FlipperPositionSetup extends LinearOpMode {
             flippers.clearSaved();
             for (Side side : Side.values()) {
                 position[side.ordinal()] = Double.NaN;          // not moved yet, as at the start
+                savedThisRun[side.ordinal()][0] = savedThisRun[side.ordinal()][1] = false;
                 upWay[side.ordinal()] = upWayFor(side);         // nothing saved: the default directions
             }
             last = "RESET EVERYTHING: all 4 saved positions forgotten, program started over (flippers not moved)."
@@ -257,13 +265,13 @@ public class FlipperPositionSetup extends LinearOpMode {
         for (Side side : Side.values()) {
             if (!flippers.isConfigured(side)) continue;
             for (Flip flip : Flip.values()) {
-                if (!flippers.isSaved(side, flip)) {
+                if (!savedThisRun[side.ordinal()][flip.ordinal()]) {
                     return String.format(Locale.US, "Next: %s until the %s flipper is %s, then press %s",
                             stickName(side), side, flip, saveButton(side, flip));
                 }
             }
         }
-        if (flippers.allSaved()) {
+        if (flippers.bothConfigured()) {
             return "All 4 saved. Press X to test. Every flipper program uses them from its next INIT.";
         }
         return "Saved for the flipper in the Robot Configuration. Add the other one to set its positions.";
@@ -291,8 +299,9 @@ public class FlipperPositionSetup extends LinearOpMode {
         }
         telemetry.addData("Sticks", "left %+.2f   right %+.2f   (push up = +, they should change as you push)",
                 0.0 - gamepad1.left_stick_y, 0.0 - gamepad1.right_stick_y);   // 0.0 - : a released stick shows +0.00, not -0.00
-        telemetry.addData("Saved", "%d of 4, on the Control Hub (FIRST/settings/%s)", flippers.savedCount(),
-                Flippers.FILE_NAME);
+        telemetry.addData("Buttons held", heldButtons());
+        telemetry.addData("Saved", "%d of 4 this run, %d of 4 in the file on the Control Hub (FIRST/settings/%s)",
+                savedThisRunCount(), flippers.savedCount(), Flippers.FILE_NAME);
         if (!flippers.readProblem().isEmpty()) {
             telemetry.addLine("!! Couldn't read the saved positions (" + flippers.readProblem() + "): save them again");
         }
@@ -305,8 +314,27 @@ public class FlipperPositionSetup extends LinearOpMode {
 
     /** A position for the Driver Hub, and whether it is saved. */
     private String savedText(Side side, Flip flip) {
-        return String.format(Locale.US, "%.3f %s", flippers.position(side, flip),
-                flippers.isSaved(side, flip) ? "saved" : "NOT SAVED (default)");
+        String state = savedThisRun[side.ordinal()][flip.ordinal()] ? "saved"
+                : flippers.isSaved(side, flip) ? "saved earlier" : "NOT SAVED (default)";
+        return String.format(Locale.US, "%.3f %s", flippers.position(side, flip), state);
+    }
+
+    private int savedThisRunCount() {
+        int count = 0;
+        for (boolean[] row : savedThisRun) for (boolean saved : row) if (saved) count++;
+        return count;
+    }
+
+    /** The save/test/reset buttons held right now, to check each one reads as itself. */
+    private String heldButtons() {
+        StringBuilder held = new StringBuilder();
+        if (gamepad1.dpad_up) held.append("D-pad up  ");
+        if (gamepad1.dpad_down) held.append("D-pad down  ");
+        if (gamepad1.y) held.append("Y  ");
+        if (gamepad1.a) held.append("A  ");
+        if (gamepad1.x) held.append("X  ");
+        if (gamepad1.b) held.append("B  ");
+        return held.length() == 0 ? "none" : held.toString().trim();
     }
 
     /** " = UP" or " = DOWN" if the servo is at that position (as far as the Driver Hub shows). */
