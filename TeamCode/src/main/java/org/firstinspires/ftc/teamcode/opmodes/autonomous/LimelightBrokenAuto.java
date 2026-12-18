@@ -57,7 +57,7 @@ import java.util.Locale;
  *     time, while driving, waiting and shooting. Road Runner's Pinpoint position says where the HIVE is,
  *     so no camera is needed.
  *   - The spin motor's speed comes from the Pinpoint distance to the CELL it shoots at, through the same
- *     rule as the TeleOp (ShooterRpmTable.autoRpmForFloorDistance: 3700 RPM at 130 cm, 6 RPM per cm).
+ *     rule as the TeleOp (ShooterRpmTable.autoRpmForFloorDistance: 3800 RPM at 130 cm, 6 RPM per cm).
  *
  * WHAT IT DOES (red numbers; blue is the same turned 180 degrees around the field center)
  *   At INIT both flippers go UP and the turret goes to TURRET_HOLD_POS.
@@ -76,8 +76,9 @@ import java.util.Locale;
  * WHY TWO POINTS MOVED from the shooting auto's path: facing the HIVE turns the robot about 45 degrees
  * (corner first) while it passes the HIVE frame and at the end, and a turned 18" robot sticks out 12.7"
  * instead of 9". So the pass under the frame is at y = -42 instead of -39 (the same ~3" of room from the
- * frame's corners as the shooting auto), and the third spot is (-44, -56) instead of (-47.1, -57.6)
- * (3" from the -y wall instead of 1.7", and still partly inside the red LOADING ZONE for PARK).
+ * frame's corners as the shooting auto), and the third spot is (-44, -53.5) instead of (-51, -57)
+ * (turned about 45 degrees, only its bottom corner, one wheel, is in the red LOADING ZONE for PARK, so
+ * the partner has room).
  *
  * PLACING THE ROBOT: exactly like the shooting auto of the same color (see START_* below and the Init
  * screen). Put it down BEFORE you press INIT and keep it still: the Pinpoint zeroes at INIT.
@@ -137,7 +138,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
     private static final double BACK_UP_POWER = 0.4;
     private static final double BACK_UP_MAX_SEC = 0.5;
     private static final double FLIPPER_DOWN_SEC = 0.75;
-    private static final double SLAM_POWER = 0.5;
+    private static final double SLAM_POWER = 0.8;
     private static final double SLAM_TIME_SEC = 1.0;
     // After emptyFlower() it backs this far away from the flower (BACK_UP_MAX_SEC at most), so its corners
     // clear the flower while it turns to face the HIVE.
@@ -173,7 +174,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
     // The path (see "WHY TWO POINTS MOVED" at the top)
     private static final double VIA_X = 0.0, VIA_Y = -42.0;
     private static final double SECOND_X = -53.7, SECOND_Y = -23.0;
-    private static final double THIRD_X = -44.0, THIRD_Y = -56.0;
+    private static final double THIRD_X = -44.0, THIRD_Y = -53.5;
     // emptyFlower() needs the intake square to the flower on the -x wall: the shooting auto's heading
     private static final double FLOWER_HEADING_DEG = -180.0;
 
@@ -233,6 +234,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
             spinMotor.setDirection(SPIN_DIRECTION);
             spinMotor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
             spinMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            ShooterRpmTable.applySpinPidf(spinMotor);   // the shared speed control (USE_SPIN_PIDF)
             spinMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
             spinMotor.setPower(0.0);
         }

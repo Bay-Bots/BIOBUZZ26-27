@@ -37,7 +37,7 @@ import java.util.Locale;
  * WHAT IT DOES
  *   From START to the end, the turret aims at the tags, the same as OB TeleOp Consolidated (see
  *   TagLockAndAutoRpm). The spin motor's speed is the auto RPM, like the TeleOp's: from the floor
- *   distance (3700 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer), and 3700 RPM
+ *   distance (3800 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer), and 3800 RPM
  *   until the Limelight has measured a distance. At INIT both flippers go UP.
  *   1.  The turret starts aiming at START.
  *   2.  shootAllBalls(): the spin motor starts, and it waits until the turret is locked on (green
@@ -46,13 +46,14 @@ import java.util.Locale;
  *       motor and the intake stop.
  *   4.  It splines to the second spot (53.7, 23), through (0, 39) past the center structure.
  *   5.  emptyFlower(): flippers DOWN, backs up a little, waits until the flippers are all the way
- *       down, drives forward into the flower on the +x wall at SLAM_POWER (0.5) for SLAM_TIME_SEC (1 s),
+ *       down, drives forward into the flower on the +x wall at SLAM_POWER (0.8) for SLAM_TIME_SEC (1 s),
  *       and runs the intake for 5 seconds. Then the flippers go back UP.
  *   6.  getSecondSide(): the Limelight looks for up to 2 seconds. Any tag 38-41 = UP, otherwise DOWN.
  *   7-9. If UP: backs away from the flower, turns in place so the shooter faces that CELL (squared up
  *       to the flower it points about 13 degrees beside it: the shooter is fixed to the robot, only the
  *       camera is on the turret), and shootAllBalls() again (aim, wait for locked + up to speed, shoot).
- *   10. It splines to the third spot (47.1, 57.6), and keeps aiming until the end.
+ *   10. It splines to the third spot (51, 57), and keeps aiming until the end. It parks with only one
+ *       corner (one wheel) in the LOADING ZONE, so the partner has room.
  *   With both shots it takes about 25 seconds. It always leaves for the third spot (the PARK) by
  *   LEAVE_FOR_THIRD_SPOT_BY_SEC (26 s after START), cutting the second shot's waits short if needed.
  *   (Without that, the slowest case parked at about 31 s, after AUTO had ended.)
@@ -60,7 +61,7 @@ import java.util.Locale;
  *   Start   (-62.3, 11.6)   heading 180    front against the -x wall
  *   Via     (0, 39)         heading 90     past the center structure (+y side), without stopping
  *   Second  (53.7, 23)      heading 0      facing the +x wall, and stops
- *   Third   (47.1, 57.6)    heading 90     facing the +y wall
+ *   Third   (51, 57)        heading 90     facing the +y wall
  *
  * It uses OB TeleOp Consolidated's parts, with the same names and settings: the drive and the Pinpoint
  * (Road Runner), the intake "intakeLeft" + "intakeRight", and, through TagLockAndAutoRpm, the Limelight
@@ -135,11 +136,11 @@ public class blueAllianceWeAreGoodTeamSoYeah extends LinearOpMode {
     // slam waits until this long after the flippers were told to go down (it backs up in the meantime).
     // Raise it if the flippers are still moving when the slam starts.
     private static final double FLIPPER_DOWN_SEC = 0.75;
-    // Drive power for the slam (1 = full). It was 1.0, which hit the flower too fast. Raise it if the
-    // flower doesn't empty, lower it if it still hits too hard.
-    private static final double SLAM_POWER = 0.5;
-    // How long it drives forward for the slam. At 0.5 power it reaches the flower in about half a
-    // second; the rest of the time it pushes gently against it.
+    // Drive power for the slam (1 = full). 1.0 hit the flower too fast and 0.5 was too soft to release
+    // the balls, so 0.8. Raise it if the flower doesn't empty, lower it if it hits too hard.
+    private static final double SLAM_POWER = 0.8;
+    // How long it drives forward for the slam. At 0.8 power it reaches the flower in under half a
+    // second; the rest of the time it keeps pushing against it.
     private static final double SLAM_TIME_SEC = 1.0;
 
     // The flippers: two servos, "flipperLeft" and "flipperRight" in the Robot Configuration.
@@ -230,9 +231,9 @@ public class blueAllianceWeAreGoodTeamSoYeah extends LinearOpMode {
                 // 4) Leave moving up and to the left (135), away from the wall element in front of the
                 //    robot (red: -45).
                 .setTangent(Math.toRadians(135))
-                // 5) Spline to the third spot (47.1, 57.6), turning counter-clockwise from 0 to 90 on
+                // 5) Spline to the third spot (51, 57), turning counter-clockwise from 0 to 90 on
                 //    the way. It gets there moving toward +y (the last 90), front first.
-                .splineToLinearHeading(new Pose2d(47.1, 57.6, Math.toRadians(90)), Math.toRadians(90))
+                .splineToLinearHeading(new Pose2d(51, 57, Math.toRadians(90)), Math.toRadians(90))
                 .build();
         // =============================== PATH END ===============================
 

@@ -41,8 +41,8 @@ import java.util.List;
  *   - No "Row check" on the Driver Hub. Use the TeleOp for that.
  *
  * The spin motor's speed is the auto RPM, the same as the TeleOp's: from the floor distance
- * (ShooterRpmTable.autoRpmForFloorDistance: 3700 RPM at 130 cm, 6 RPM more per cm farther and 6 less per
- * cm closer), and DEFAULT_RPM (3700) until the Limelight has measured a distance.
+ * (ShooterRpmTable.autoRpmForFloorDistance: 3800 RPM at 130 cm, 6 RPM more per cm farther and 6 less per
+ * cm closer), and DEFAULT_RPM (3800) until the Limelight has measured a distance.
  *
  * The Limelight starts at INIT (new TagLockAndAutoRpm) and never holds up INIT or START (see
  * LimelightLink). Call readCameraOnly() in the Init loop so it keeps an eye on the Limelight.
@@ -149,6 +149,9 @@ public class TagLockAndAutoRpm {
     private static final double LIGHT_SEARCHING = RgbIndicatorLight.RED;     // Section 1: looking for a tag
     private static final double LIGHT_ALIGNING  = RgbIndicatorLight.YELLOW;  // Section 2: centering on the tag
     private static final double LIGHT_LOCKED    = RgbIndicatorLight.GREEN;   // Section 3: locked on the tag
+    // A new color must be asked for this long in a row before the light changes, so a late camera frame
+    // or a tag seen for a moment can't make it flicker. Only 2 s with no data (isLost) turns it off.
+    private static final double LIGHT_SETTLE_SEC = 0.3;
 
     private static final int NO_TAG = -1;
 
@@ -168,7 +171,7 @@ public class TagLockAndAutoRpm {
     private static final double AT_SPEED_TOLERANCE_RPM = 100.0;
 
     // The speed for a distance comes from ShooterRpmTable.autoRpmForFloorDistance() (the same as the
-    // TeleOp): 3700 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer.
+    // TeleOp): 3800 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer.
 
     private static final double DISTANCE_SMOOTHING = 0.3;
     private static final double MIN_VALID_DISTANCE_IN = 2.0;
@@ -205,6 +208,8 @@ public class TagLockAndAutoRpm {
     private int aimOffsetTagId = NO_TAG;
 
     private double lightShowing = RgbIndicatorLight.OFF;
+    private double lightWanted = Double.NaN;            // the color lightColor() asks for (LIGHT_SETTLE_SEC)
+    private double lightWantedSinceSec = 0.0;
 
     private final ElapsedTime loopTimer = new ElapsedTime();
     private final ElapsedTime sinceTagSeen = new ElapsedTime();
@@ -258,6 +263,7 @@ public class TagLockAndAutoRpm {
         motor.setDirection(MOTOR_DIRECTION);
         motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        ShooterRpmTable.applySpinPidf(motor);   // the shared speed control (USE_SPIN_PIDF)
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         motor.setPower(0.0);
 
@@ -329,7 +335,12 @@ public class TagLockAndAutoRpm {
             case LOCKED: section3Locked(dt); break;
         }
         camServo.setPosition(servoPosition);
-        setLight(lightColor());
+        double color = lightColor();
+        if (color != lightWanted) {
+            lightWanted = color;
+            lightWantedSinceSec = clock.seconds();
+        }
+        if (color != lightShowing && clock.seconds() - lightWantedSinceSec >= LIGHT_SETTLE_SEC) setLight(color);
 
         // PART B: Motor speed from tag distance
         updateMotor();
@@ -439,7 +450,7 @@ public class TagLockAndAutoRpm {
         measureDistance();
 
         // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
-        // distance and go back to DEFAULT_RPM (3700). A shorter dropout keeps the speed.
+        // distance and go back to DEFAULT_RPM (3800). A shorter dropout keeps the speed.
         if (limelight.isLost()) haveDistance = false;
 
         if (motorMode != MotorMode.STOPPED) {
@@ -721,7 +732,7 @@ public class TagLockAndAutoRpm {
     }
 
     private double lightColor() {
-        if (!limelightHasData) return LIGHT_NO_DATA;
+        if (limelight.isLost()) return LIGHT_NO_DATA;
         switch (section) {
             case ALIGN:  return LIGHT_ALIGNING;
             case LOCKED: return LIGHT_LOCKED;

@@ -2,6 +2,9 @@
 package org.firstinspires.ftc.teamcode.opmodes;
 
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.util.ReadWriteFile;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -24,7 +27,7 @@ import java.util.Locale;
  *   - LimelightTagLockRpmStepUp shows the distance while you step the RPM by hand, to find the
  *     right RPM for each distance.
  *   - LimelightTagLockAutoRpm, OBTeleOp_Consolidated and the autos (TagLockAndAutoRpm) set the motor
- *     speed with autoRpmForFloorDistance() below (3700 RPM at 130 cm, +-6 RPM per cm) for the
+ *     speed with autoRpmForFloorDistance() below (3800 RPM at 130 cm, +-6 RPM per cm) for the
  *     distance they measure (OBTeleOp_Consolidated and the autos measure to the middle of the row
  *     of tags), and spin at DEFAULT_RPM below until they have a distance.
  *   The DISTANCE -> RPM table part of this class (and the saved file) is no longer used by them.
@@ -59,16 +62,17 @@ public final class ShooterRpmTable {
      * The spin motor's speed when there is no distance from the Limelight (it isn't connected, or it
      * hasn't seen a tag yet). Every shooting program starts from this one number.
      */
-    public static final double DEFAULT_RPM = 3700.0;
+    public static final double DEFAULT_RPM = 3800.0;
 
     /**
-     * AUTO RPM: the speed for a floor distance. AUTO_RPM_AT_REFERENCE at AUTO_RPM_REFERENCE_CM (130 cm),
-     * AUTO_RPM_PER_CM (6) more for every centimeter farther, and 6 less for every centimeter closer:
-     *   120 cm -> 3640 RPM,  130 cm -> 3700 RPM,  150 cm -> 3820 RPM,  200 cm -> 4120 RPM
+     * AUTO RPM: the speed for a floor distance. AUTO_RPM_AT_REFERENCE (3800) at AUTO_RPM_REFERENCE_CM (130 cm),
+     * AUTO_RPM_PER_CM (6) more for every whole centimeter farther, and 6 less for every whole centimeter
+     * closer. The distance is rounded to the nearest cm, so the speed steps by exactly 6 RPM per cm:
+     *   120 cm -> 3740 RPM,  129 cm -> 3794,  130 cm -> 3800,  131 cm -> 3806,  150 cm -> 3920,  200 cm -> 4220
      * Used by OB TeleOp Consolidated, Limelight Tag Lock + Auto RPM and the autos (TagLockAndAutoRpm),
      * in place of the DISTANCE -> RPM table. Change it here and all of them change.
      */
-    public static final double AUTO_RPM_AT_REFERENCE = 3700.0;
+    public static final double AUTO_RPM_AT_REFERENCE = 3800.0;
     public static final double AUTO_RPM_REFERENCE_CM = 130.0;
     public static final double AUTO_RPM_PER_CM = 6.0;
 
@@ -76,7 +80,7 @@ public final class ShooterRpmTable {
 
     /** The auto RPM for a floor distance in inches (the programs measure in inches). Not clipped. */
     public static double autoRpmForFloorDistance(double floorInches) {
-        double cm = floorInches * CM_PER_INCH;
+        double cm = Math.round(floorInches * CM_PER_INCH);   // whole cm: the speed steps 6 RPM per cm
         return AUTO_RPM_AT_REFERENCE + AUTO_RPM_PER_CM * (cm - AUTO_RPM_REFERENCE_CM);
     }
 
@@ -84,6 +88,46 @@ public final class ShooterRpmTable {
     public static String autoRpmRuleText() {
         return String.format(Locale.US, "%.0f RPM at %.0f cm, %+.0f RPM per cm farther",
                 AUTO_RPM_AT_REFERENCE, AUTO_RPM_REFERENCE_CM, AUTO_RPM_PER_CM);
+    }
+
+    // =====================================================================================
+    // SPIN MOTOR SPEED CONTROL, shared by the shooting programs
+    // =====================================================================================
+    /**
+     * true: every shooting program sets the spin motor's speed control (its PIDF numbers) to SPIN_PIDF,
+     * so the speed no longer depends on the motor type picked for "spinMotor" in the Robot Configuration.
+     * false: the hub's defaults for that motor type, as before Dec 18. Set it to false if the speed gets worse.
+     */
+    public static final boolean USE_SPIN_PIDF = true;
+
+    /**
+     * For the goBILDA 6000 RPM motor (28 ticks per turn, full speed about 2800 ticks/s), with the usual
+     * starting point for the REV hub's speed control: F = 32767 / 2800 = 11.7 gives about the right power
+     * for any speed by itself, P = F / 10 and I = P / 10 fix what is left without a big overshoot.
+     * Tuning, from the Driver Hub's Target / Actual RPM: still above the target once settled -> lower F a
+     * little (11.0); still below it -> raise F (12.5); swinging above and below -> lower P.
+     */
+    public static final PIDFCoefficients SPIN_PIDF = new PIDFCoefficients(1.17, 0.117, 0.0, 11.7);
+
+    /** Sets SPIN_PIDF on a spin motor (call after setMode(RUN_USING_ENCODER)), if USE_SPIN_PIDF. */
+    public static void applySpinPidf(DcMotorEx motor) {
+        if (!USE_SPIN_PIDF || motor == null) return;
+        try {
+            motor.setVelocityPIDFCoefficients(SPIN_PIDF.p, SPIN_PIDF.i, SPIN_PIDF.d, SPIN_PIDF.f);
+        } catch (Throwable ignored) {
+            // a motor controller that can't take PIDF numbers keeps its defaults
+        }
+    }
+
+    /** The spin motor's speed-control numbers, for the Driver Hub (reads the hub: call it once at INIT). */
+    public static String spinPidfText(DcMotorEx motor) {
+        try {
+            PIDFCoefficients c = motor.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
+            return String.format(Locale.US, "P %.2f  I %.3f  D %.2f  F %.2f (%s)", c.p, c.i, c.d, c.f,
+                    USE_SPIN_PIDF ? "SPIN_PIDF in ShooterRpmTable" : "hub defaults: USE_SPIN_PIDF is false");
+        } catch (Throwable e) {
+            return "can't read them";
+        }
     }
 
     // =====================================================================================

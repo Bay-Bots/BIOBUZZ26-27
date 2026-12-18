@@ -58,6 +58,7 @@ public class LimelightDoctor extends LinearOpMode {
         DcMotorEx motor = hardwareMap.tryGet(DcMotorEx.class, "spinMotor");
         if (motor != null) {
             motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            ShooterRpmTable.applySpinPidf(motor);   // the shared speed control (USE_SPIN_PIDF)
             motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
             motor.setPower(0.0);
         }
