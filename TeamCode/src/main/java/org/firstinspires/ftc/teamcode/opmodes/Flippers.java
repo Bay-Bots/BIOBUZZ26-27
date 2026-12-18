@@ -48,8 +48,6 @@ public class Flippers {
     public static final double FLIPPER_RIGHT_UP_POS = 0.5;
     // Which way each servo turns to go DOWN: -1 = toward lower positions, +1 = toward higher ones.
     // (Two servos that face each other turn opposite ways: then one is -1 and the other +1.)
-    // Flipper Position Setup also uses it so that pushing a stick up moves that flipper toward UP, until
-    // that flipper's UP and DOWN are both saved (from then on it goes by those).
     public static final int FLIPPER_LEFT_DOWN_WAY  = -1;
     public static final int FLIPPER_RIGHT_DOWN_WAY = -1;
     // How many degrees the servo turns from position 0 to 1: goBILDA 2000 Series Dual Mode Servo 300,
@@ -169,7 +167,7 @@ public class Flippers {
 
     /**
      * Forgets all four saved positions: deletes the file, so every program goes back to the defaults in this
-     * file from its next INIT. For Flipper Position Setup's reset (hold B).
+     * file from its next INIT. For Flipper Position Setup's reset (hold BACK or both triggers).
      */
     public void clearSaved() throws IOException {
         File file = file();

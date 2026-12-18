@@ -13,95 +13,65 @@ import java.util.ArrayDeque;
 import java.util.Locale;
 
 /**
- * FLIPPER POSITION SETUP: move the two flipper servos by hand and save where each one is UP and DOWN.
- * The four positions (LEFT UP, LEFT DOWN, RIGHT UP, RIGHT DOWN) are saved on the Control Hub, and every
- * program that moves the flippers (OB TeleOp Consolidated, the shooting autos, the Limelight-broken autos
- * and the park autos) reads them at INIT through Flippers.java. So once the four are saved, all of those
- * programs use them, with no code change and no deploy. Run this again any time to change one.
+ * FLIPPER POSITION SETUP: move each flipper servo and save where it is UP and where it is DOWN.
+ * The four positions are saved on the Control Hub (see Flippers.java), and every program that moves the
+ * flippers (OB TeleOp Consolidated and all the autos) uses them from its next INIT. No code change, no deploy.
  *
- * Nothing moves until you press PLAY and touch a control. Keep hands clear of the flippers.
+ * CONTROLS (either gamepad)
+ *   Left stick up/down, or D-pad up/down   move the LEFT flipper (D-pad: slow, for fine moves)
+ *   Right stick up/down                    move the RIGHT flipper
+ *   Pushing up makes the servo number go up. Watch the flipper and push whichever way it needs.
  *
- * CONTROLS (either gamepad): the left half of the gamepad is the LEFT flipper, the right half the RIGHT one.
- *   Left stick up/down    move the LEFT flipper (push farther to go faster, a little for fine moves)
- *   Right stick up/down   move the RIGHT flipper
- *   D-pad up / down       save where the LEFT flipper is as its UP / DOWN position
- *   Y / A                 save where the RIGHT flipper is as its UP / DOWN position
- *   X                     test: flip both to their other saved position (UP <-> DOWN), like X in the TeleOp
- *   B (hold 1.5 s)        RESET EVERYTHING: forget all 4 saved positions (every program goes back to the
- *                         defaults in Flippers.java) and start this program over, as if it had just been
- *                         opened. A hold, not a tap, so a bumped button can't wipe them. The flippers don't move.
+ *   X  save the LEFT flipper as UP          A  save the LEFT flipper as DOWN
+ *   Y  save the RIGHT flipper as UP         B  save the RIGHT flipper as DOWN
  *
- * A save is refused if it is the same as that flipper's other position saved in this run (UP and DOWN would
- * be equal):
- * move the flipper with its stick first. The "Gamepad 1/2" lines show what the sticks read.
- * Moving a flipper by hand doesn't count: a servo can't tell the program where it is, so only the sticks
- * and X change the number that gets saved.
- *
- * DEBUGGING THE GAMEPAD: the Driver Hub shows what each gamepad sends ("Gamepad 1" / "Gamepad 2" lines), and an
- * event log of every button press and what it did (also in the robot log, tag "FlipperSetup"). If a button
- * shows nothing when you press it, the program never got it: check the gamepad (Start + A makes a gamepad
- * gamepad 1). On a Logitech gamepad with its MODE light on, the D-pad and the left stick are SWAPPED (the
- * left stick then saves and the D-pad moves): press MODE so the light is off. Both gamepads work here.
+ *   LB  both flippers to their UP positions     RB  both flippers to their DOWN positions (to test)
+ *   Hold BACK, or both triggers, for 1.5 s: RESET EVERYTHING. All 4 saved positions are erased (every
+ *   program goes back to the defaults in Flippers.java) and the flippers go back to the default UP.
  *
  * HOW TO
- *   1. INIT, then PLAY.
- *   2. Left stick until the LEFT flipper is where it should be UP, then press D-pad up.
- *      Left stick until it is where it should be DOWN, then press D-pad down.
- *   3. The same for the RIGHT flipper: right stick, then Y for UP and A for DOWN.
- *   4. Press X a few times: both flippers flip DOWN and UP the way the TeleOp and the autos will flip them.
- *      To fix a position, move that flipper from there with its stick and save it again.
- * The top line walks through all four in this order every run; positions saved in an earlier run show as
- * "saved earlier" (the other programs still use them until you replace them).
- * Each save goes into the file right away (the "Last" line says so), so you can stop at any time. The top
- * line of the Driver Hub says what to do next.
+ *   1. INIT, then PLAY. At PLAY both flippers go to their UP position (the saved one, or the default),
+ *      the same as every program does at INIT. From then on the program always knows where they are.
+ *   2. Follow the top line of the Driver Hub: LEFT UP (X), LEFT DOWN (A), RIGHT UP (Y), RIGHT DOWN (B).
+ *   3. Press LB and RB to watch both flippers go UP and DOWN the way the TeleOp and the autos will move them.
+ * Every save goes into the file right away.
  *
- * A servo can't tell the program where it is, so the first time you move a flipper it goes to its UP
- * position (saved, or the default in Flippers.java; every program puts it there at INIT) and moves from
- * there. Pushing a stick up moves its flipper toward UP. Until that flipper's UP and DOWN are both saved,
- * which way is UP comes from FLIPPER_*_DOWN_WAY in Flippers.java and may be the wrong way round; from the
- * next run after they are saved, it goes by them.
+ * IF SOMETHING DOESN'T WORK: the Driver Hub shows the version (check the robot has this code), an event log
+ * of every press and what it did (also in the robot log, tag "FlipperSetup"), and what each gamepad sends.
+ * If a press isn't in the event log and doesn't show on the "Gamepad" lines, the program never got it.
+ * Only the sticks, the D-pad and LB / RB change the number that gets saved: moving a flipper by hand
+ * doesn't, because a servo can't tell the program where it is.
  */
 @TeleOp(name = "Flipper Position Setup", group = "OB")
 public class FlipperPositionSetup extends LinearOpMode {
 
-    // How fast a flipper moves with its stick all the way over, in servo position (0 to 1) per second.
-    // 0.25 is 75 degrees a second on a 300-degree servo. The speed goes with the square of the push, so
-    // half way is a quarter of the speed: push a little for fine moves.
-    private static final double MAX_SPEED_PER_SEC = 0.25;
+    /** Shown on the Driver Hub, so you can check the robot is running this version. */
+    public static final String VERSION = "v3: X Y A B save";
+
+    private static final double STICK_SPEED_PER_SEC = 0.25;   // stick all the way: 75 deg a second (300-deg servo)
+    private static final double DPAD_SPEED_PER_SEC = 0.05;    // D-pad held: 15 degrees a second
     private static final double STICK_DEADBAND = 0.05;
-    // A saved UP and DOWN closer together than this (servo position) get a warning: that flipper would
-    // barely move. 0.02 is 6 degrees on a 300-degree servo.
-    private static final double MIN_TRAVEL = 0.02;
-    // How long B must be held to reset (forget) all four saved positions
+    private static final double SAME_WARNING = 0.02;          // UP and DOWN closer than this (6 deg) get a warning
     private static final double RESET_HOLD_SEC = 1.5;
-    // How many events the Driver Hub's event log shows
     private static final int EVENTS_SHOWN = 4;
     private static final String LOG_TAG = "FlipperSetup";
 
     private Flippers flippers;
-    // Where each servo was sent, [side]. NaN = this program hasn't moved it yet, so where it is isn't known.
+    // Where each servo was sent, [side]. NaN until PLAY sends both to UP.
     private final double[] position = { Double.NaN, Double.NaN };
-    // +1 if a higher servo position is toward UP, -1 if lower, [side]: so pushing a stick up moves its
-    // flipper toward UP. Worked out once at INIT, so the sticks never change direction while it runs.
-    private final int[] upWay = new int[2];
-    private String last = "nothing yet";   // what the last button did, for the Driver Hub
-    private final ArrayDeque<String> events = new ArrayDeque<>();   // newest first, for the Driver Hub
-    private final boolean[] movedThisHold = new boolean[2];          // [side]: logs a stick move once per push
-    // Which positions were saved in THIS run, [side][flip]. The top line walks through all four in order
-    // (LEFT UP, LEFT DOWN, RIGHT UP, RIGHT DOWN) by these, so positions saved in an earlier run don't make it
-    // skip ahead: they show as "saved earlier" and still count for the other programs until replaced.
-    private final boolean[][] savedThisRun = new boolean[2][2];
+    private final boolean[] moving = new boolean[2];               // [side]: for the event log
+    private final boolean[][] savedThisRun = new boolean[2][2];    // [side][flip]: the top line goes by these
+    private String last = "nothing yet";                           // what the last button did
+    private final ArrayDeque<String> events = new ArrayDeque<>();  // newest first
 
-    private final Edge dpadUp = new Edge(), dpadDown = new Edge(), buttonY = new Edge(), buttonA = new Edge();
-    private final Edge buttonX = new Edge(), buttonB = new Edge();
-    // When B started being held (NaN: not held), and whether this hold already reset (let go to reset again).
-    // Starts "done" so a B held at PLAY doesn't count.
+    private final Edge xButton = new Edge(), aButton = new Edge(), yButton = new Edge(), bButton = new Edge();
+    private final Edge leftBumper = new Edge(), rightBumper = new Edge();
     private double resetHeldSince = Double.NaN;
-    private boolean resetDoneThisHold = true;
+    private boolean resetDone = true;   // true: let go first (so a reset held at PLAY doesn't count)
 
-    /** Rising-edge detector for a button (the same as OB TeleOp Consolidated's). */
+    /** "Just pressed" for a button. Starts as held, so a button already held at PLAY doesn't count. */
     private static final class Edge {
-        private boolean last = true;   // true: a button held at the start doesn't count
+        private boolean last = true;
         boolean pressed(boolean now) {
             boolean pressed = now && !last;
             last = now;
@@ -112,68 +82,244 @@ public class FlipperPositionSetup extends LinearOpMode {
     @Override
     public void runOpMode() {
         flippers = new Flippers(hardwareMap);   // also reads the positions saved before
-        for (Side side : Side.values()) upWay[side.ordinal()] = upWayFor(side);
         telemetry.setMsTransmissionInterval(100);
+        event("INIT " + VERSION + " | " + flippers.savedCount() + " of 4 positions saved before");
 
-        // INIT: nothing moves
         while (opModeInInit()) {
-            telemetry.addLine(">> Press PLAY, then move the flippers with the sticks. Nothing moves before that.");
-            showPositions();
+            telemetry.addLine("FLIPPER POSITION SETUP " + VERSION);
+            telemetry.addLine(">> Press PLAY. Both flippers then go to their UP position.");
+            addScreen();
             telemetry.update();
             sleep(50);
         }
+        if (isStopRequested()) return;
 
+        safely(() -> startOver("PLAY"));
         double lastSec = getRuntime();
         while (opModeIsActive()) {
             double now = getRuntime();
             double dt = Math.min(now - lastSec, 0.1);
             lastSec = now;
+            safely(() -> loopOnce(now, dt));
 
-            // Read both gamepads once for this loop: a control works from either one
-            double leftStick = stickUp(gamepad1.left_stick_y, gamepad2.left_stick_y);
-            double rightStick = stickUp(gamepad1.right_stick_y, gamepad2.right_stick_y);
-            boolean dpadUpHeld = gamepad1.dpad_up || gamepad2.dpad_up;
-            boolean dpadDownHeld = gamepad1.dpad_down || gamepad2.dpad_down;
-            boolean yHeld = gamepad1.y || gamepad2.y;
-            boolean aHeld = gamepad1.a || gamepad2.a;
-            boolean xHeld = gamepad1.x || gamepad2.x;
-            boolean bHeld = gamepad1.b || gamepad2.b;
-
-            // MOVE (stick up = toward UP)
-            moveWithStick(Side.LEFT, leftStick, dt);
-            moveWithStick(Side.RIGHT, rightStick, dt);
-
-            // SAVE (each press goes in the event log, then what it did)
-            if (dpadUp.pressed(dpadUpHeld)) {
-                event("D-pad up pressed" + from(gamepad1.dpad_up));
-                save(Side.LEFT, Flip.UP);
-            }
-            if (dpadDown.pressed(dpadDownHeld)) {
-                event("D-pad down pressed" + from(gamepad1.dpad_down));
-                save(Side.LEFT, Flip.DOWN);
-            }
-            if (buttonY.pressed(yHeld)) {
-                event("Y pressed" + from(gamepad1.y));
-                save(Side.RIGHT, Flip.UP);
-            }
-            if (buttonA.pressed(aHeld)) {
-                event("A pressed" + from(gamepad1.a));
-                save(Side.RIGHT, Flip.DOWN);
-            }
-
-            // TEST: what X does in the TeleOp, with the positions saved so far
-            if (buttonX.pressed(xHeld)) { event("X pressed" + from(gamepad1.x)); testFlip(); }
-
-            // RESET: hold B
-            if (buttonB.pressed(bHeld)) event("B pressed" + from(gamepad1.b) + ": keep holding to RESET EVERYTHING");
-            updateReset(bHeld, now);
-
+            telemetry.addLine("FLIPPER POSITION SETUP " + VERSION);
             telemetry.addLine(">> " + nextStep());
             telemetry.addData("Last", last);
-            showEvents();
-            showPositions();
+            addScreen();
             telemetry.update();
             sleep(20);
+        }
+    }
+
+    /** One pass: read both gamepads once, then move, save, test and reset. */
+    private void loopOnce(double now, double dt) {
+        double leftStick = stickUp(gamepad1.left_stick_y, gamepad2.left_stick_y);
+        double rightStick = stickUp(gamepad1.right_stick_y, gamepad2.right_stick_y);
+        boolean dpadUp = gamepad1.dpad_up || gamepad2.dpad_up;
+        boolean dpadDown = gamepad1.dpad_down || gamepad2.dpad_down;
+        boolean x = gamepad1.x || gamepad2.x;
+        boolean a = gamepad1.a || gamepad2.a;
+        boolean y = gamepad1.y || gamepad2.y;
+        boolean b = gamepad1.b || gamepad2.b;
+        boolean lb = gamepad1.left_bumper || gamepad2.left_bumper;
+        boolean rb = gamepad1.right_bumper || gamepad2.right_bumper;
+        boolean reset = gamepad1.back || gamepad2.back
+                || (gamepad1.left_trigger > 0.5 && gamepad1.right_trigger > 0.5)
+                || (gamepad2.left_trigger > 0.5 && gamepad2.right_trigger > 0.5);
+
+        // MOVE
+        double leftSpeed = stickSpeed(leftStick) + (dpadUp ? DPAD_SPEED_PER_SEC : 0.0)
+                - (dpadDown ? DPAD_SPEED_PER_SEC : 0.0);
+        move(Side.LEFT, leftSpeed, dt);
+        move(Side.RIGHT, stickSpeed(rightStick), dt);
+
+        // SAVE
+        if (xButton.pressed(x)) {
+            event("X pressed" + from(gamepad1.x));
+            save(Side.LEFT, Flip.UP);
+        }
+        if (aButton.pressed(a)) {
+            event("A pressed" + from(gamepad1.a));
+            save(Side.LEFT, Flip.DOWN);
+        }
+        if (yButton.pressed(y)) {
+            event("Y pressed" + from(gamepad1.y));
+            save(Side.RIGHT, Flip.UP);
+        }
+        if (bButton.pressed(b)) {
+            event("B pressed" + from(gamepad1.b));
+            save(Side.RIGHT, Flip.DOWN);
+        }
+
+        // TEST
+        if (leftBumper.pressed(lb)) {
+            event("LB pressed" + from(gamepad1.left_bumper));
+            goTo(Flip.UP);
+        }
+        if (rightBumper.pressed(rb)) {
+            event("RB pressed" + from(gamepad1.right_bumper));
+            goTo(Flip.DOWN);
+        }
+
+        // RESET
+        updateReset(reset, now);
+    }
+
+    /** Both flippers to their UP position, and nothing saved yet in this run. At PLAY and after a reset. */
+    private void startOver(String why) {
+        for (Side side : Side.values()) {
+            position[side.ordinal()] = flippers.position(side, Flip.UP);
+            savedThisRun[side.ordinal()][0] = false;
+            savedThisRun[side.ordinal()][1] = false;
+        }
+        flippers.setFlip(Flip.UP);
+        event(String.format(Locale.US, "%s: both flippers to UP (LEFT %.3f, RIGHT %.3f)", why,
+                position[0], position[1]));
+    }
+
+    /** Moves a flipper at a speed (servo position per second, + = higher number). */
+    private void move(Side side, double speed, double dt) {
+        int i = side.ordinal();
+        boolean now = speed != 0.0;
+        if (now != moving[i]) {
+            moving[i] = now;
+            if (!flippers.isConfigured(side)) {
+                if (now) event(side + " control pushed, but there is no \"" + configName(side) + "\" servo");
+            } else if (now) {
+                event(side + " flipper moving, number going " + (speed > 0 ? "up" : "down"));
+            } else {
+                event(String.format(Locale.US, "%s flipper stopped at %.3f", side, position[i]));
+            }
+        }
+        if (!now || !flippers.isConfigured(side)) return;
+        position[i] = Range.clip(position[i] + speed * dt, 0.0, 1.0);
+        flippers.moveTo(side, position[i]);
+    }
+
+    /** Saves where a flipper is now as its UP or DOWN position. */
+    private void save(Side side, Flip flip) {
+        int i = side.ordinal();
+        if (!flippers.isConfigured(side)) {
+            report("NOT SAVED: no \"" + configName(side) + "\" servo in the Robot Configuration");
+            return;
+        }
+        try {
+            flippers.save(side, flip, position[i]);
+            savedThisRun[i][flip.ordinal()] = true;
+            position[i] = flippers.position(side, flip);   // exactly what the file keeps (4 decimals)
+            flippers.moveTo(side, position[i]);
+            String text = String.format(Locale.US, "SAVED %s %s = %.3f", side, flip, position[i]);
+            Flip other = flip == Flip.UP ? Flip.DOWN : Flip.UP;
+            if (flippers.isSaved(side, other)
+                    && Math.abs(position[i] - flippers.position(side, other)) < SAME_WARNING) {
+                // Only a warning: saving is never refused (a refusal is what made buttons "do nothing" before)
+                text += " !! the same as its " + other + ": move the flipper, then save again";
+            }
+            report(text);
+        } catch (Exception e) {
+            report("!! COULDN'T SAVE " + side + " " + flip + ": " + e.getMessage());
+        }
+    }
+
+    /** LB / RB: both flippers to their UP or DOWN positions, the way the other programs move them. */
+    private void goTo(Flip flip) {
+        flippers.setFlip(flip);
+        StringBuilder text = new StringBuilder("both flippers to " + flip + ":");
+        for (Side side : Side.values()) {
+            if (!flippers.isConfigured(side)) continue;
+            position[side.ordinal()] = flippers.position(side, flip);
+            text.append(String.format(Locale.US, " %s %.3f%s", side, position[side.ordinal()],
+                    flippers.isSaved(side, flip) ? "" : " (default)"));
+        }
+        report(text.toString());
+    }
+
+    /** Hold BACK (or both triggers) for RESET_HOLD_SEC: erase all four saved positions and start over. */
+    private void updateReset(boolean held, double now) {
+        if (!held) {
+            resetHeldSince = Double.NaN;
+            resetDone = false;
+            return;
+        }
+        if (resetDone) return;
+        if (Double.isNaN(resetHeldSince)) {
+            resetHeldSince = now;
+            event("RESET held: keep holding " + RESET_HOLD_SEC + " s");
+        }
+        double left = RESET_HOLD_SEC - (now - resetHeldSince);
+        if (left > 0.0) {
+            last = String.format(Locale.US, "Keep holding to RESET EVERYTHING: %.1f s", left);
+            return;
+        }
+        resetDone = true;
+        try {
+            flippers.clearSaved();
+            startOver("RESET");
+            report("RESET EVERYTHING: all 4 saved positions erased, flippers back to the default UP");
+        } catch (Exception e) {
+            report("!! COULDN'T RESET: " + e.getMessage());
+        }
+    }
+
+    /** The top line: what to do next. */
+    private String nextStep() {
+        if (!flippers.isConfigured(Side.LEFT) && !flippers.isConfigured(Side.RIGHT)) {
+            return "NO FLIPPER SERVOS: add \"" + Flippers.LEFT_NAME + "\" and \"" + Flippers.RIGHT_NAME
+                    + "\" (type Servo) to the Robot Configuration";
+        }
+        for (Side side : Side.values()) {
+            if (!flippers.isConfigured(side)) continue;
+            for (Flip flip : Flip.values()) {
+                if (!savedThisRun[side.ordinal()][flip.ordinal()]) {
+                    return String.format(Locale.US, "NEXT: %s until the %s flipper is %s, then press %s",
+                            side == Side.LEFT ? "left stick (or D-pad)" : "right stick", side, flip,
+                            saveButton(side, flip));
+                }
+            }
+        }
+        return "ALL SAVED. LB / RB move both UP / DOWN to test. Every program uses them from its next INIT.";
+    }
+
+    /** Everything below the top lines: the flippers, problems, the event log, the gamepads, the controls. */
+    private void addScreen() {
+        for (Side side : Side.values()) {
+            if (!flippers.isConfigured(side)) {
+                telemetry.addLine(side + ": !! NO \"" + configName(side) + "\" SERVO IN THE ROBOT CONFIGURATION");
+                continue;
+            }
+            double p = position[side.ordinal()];
+            telemetry.addLine(String.format(Locale.US, "%s: servo %s | UP %s (%s) | DOWN %s (%s)", side,
+                    Double.isNaN(p) ? "not moved yet" : String.format(Locale.US, "%.3f", p),
+                    savedText(side, Flip.UP), saveButton(side, Flip.UP),
+                    savedText(side, Flip.DOWN), saveButton(side, Flip.DOWN)));
+        }
+        if (!flippers.readProblem().isEmpty()) {
+            telemetry.addLine("!! Couldn't read the saved positions (" + flippers.readProblem() + "): save them again");
+        }
+        telemetry.addLine("EVENT LOG (newest first):");
+        for (String line : events) telemetry.addLine("  " + line);
+        telemetry.addData("Gamepad 1", gamepadText(gamepad1));
+        telemetry.addData("Gamepad 2", gamepadText(gamepad2));
+        telemetry.addLine("Move: left stick or D-pad = LEFT, right stick = RIGHT (up = number up)");
+        telemetry.addLine("Save: X = LEFT UP, A = LEFT DOWN, Y = RIGHT UP, B = RIGHT DOWN");
+        telemetry.addLine("Test: LB = both UP, RB = both DOWN | Hold BACK or both triggers 1.5 s = RESET ALL");
+    }
+
+    /** A position and where it came from. */
+    private String savedText(Side side, Flip flip) {
+        String from = savedThisRun[side.ordinal()][flip.ordinal()] ? "saved"
+                : flippers.isSaved(side, flip) ? "saved earlier" : "default";
+        return String.format(Locale.US, "%.3f %s", flippers.position(side, flip), from);
+    }
+
+    /** Runs a step; an error shows on the Driver Hub and in the robot log instead of stopping the program. */
+    private void safely(Runnable step) {
+        try {
+            step.run();
+        } catch (Exception e) {
+            String text = "!! PROGRAM ERROR (send this to the programmers): " + e;
+            if (!text.equals(last)) report(text);
+            RobotLog.ee(LOG_TAG, e, "Flipper Position Setup error");
         }
     }
 
@@ -183,7 +329,7 @@ public class FlipperPositionSetup extends LinearOpMode {
         event("  -> " + text);
     }
 
-    /** Adds a line to the event log (Driver Hub and robot log). */
+    /** A line in the event log (Driver Hub and robot log). */
     private void event(String text) {
         String line = String.format(Locale.US, "%5.1fs %s", getRuntime(), text);
         events.addFirst(line);
@@ -191,264 +337,46 @@ public class FlipperPositionSetup extends LinearOpMode {
         RobotLog.ii(LOG_TAG, "%s", line);
     }
 
-    /** " (gamepad 1)" or " (gamepad 2)": which gamepad a press came from (gamepad 1 if both). */
-    private static String from(boolean onGamepad1) {
-        return onGamepad1 ? " (gamepad 1)" : " (gamepad 2)";
-    }
-
-    /** A stick read as + for up (the gamepad gives - for up), from whichever gamepad is pushed farther. */
-    private static double stickUp(float gamepad1Y, float gamepad2Y) {
-        double one = 0.0 - gamepad1Y, two = 0.0 - gamepad2Y;   // 0.0 - : a released stick is +0.0, not -0.0
-        return Math.abs(two) > Math.abs(one) ? two : one;
-    }
-
-    /** The event log, newest first. */
-    private void showEvents() {
-        telemetry.addLine("EVENT LOG (newest first):");
-        if (events.isEmpty()) telemetry.addLine("  nothing yet: press a button or push a stick");
-        for (String line : events) telemetry.addLine("  " + line);
-        telemetry.addLine();
-    }
-
-    /** Everything one gamepad sends right now, so you can see whether the program gets each press. */
+    /** What one gamepad sends right now. */
     private static String gamepadText(Gamepad g) {
         StringBuilder held = new StringBuilder();
         if (g.dpad_up) held.append(" D-pad-up");
         if (g.dpad_down) held.append(" D-pad-down");
         if (g.dpad_left) held.append(" D-pad-left");
         if (g.dpad_right) held.append(" D-pad-right");
-        if (g.a) held.append(" A");
-        if (g.b) held.append(" B");
         if (g.x) held.append(" X");
+        if (g.a) held.append(" A");
         if (g.y) held.append(" Y");
+        if (g.b) held.append(" B");
         if (g.left_bumper) held.append(" LB");
         if (g.right_bumper) held.append(" RB");
         if (g.left_trigger > 0.1) held.append(" LT");
         if (g.right_trigger > 0.1) held.append(" RT");
-        if (g.left_stick_button) held.append(" LS-button");
-        if (g.right_stick_button) held.append(" RS-button");
         if (g.back) held.append(" BACK");
         if (g.start) held.append(" START");
-        return String.format(Locale.US, "left stick x %+.2f y %+.2f | right stick x %+.2f y %+.2f (up = -) | held:%s",
-                0.0 + g.left_stick_x, 0.0 + g.left_stick_y, 0.0 + g.right_stick_x, 0.0 + g.right_stick_y,
-                held.length() == 0 ? " nothing" : held.toString());
+        return String.format(Locale.US, "left stick %+.2f, right stick %+.2f (up = +) | held:%s",
+                0.0 - g.left_stick_y, 0.0 - g.right_stick_y, held.length() == 0 ? " nothing" : held.toString());
     }
 
-    /** Moves a flipper by its stick: the farther the push, the faster (squared, for fine control). */
-    private void moveWithStick(Side side, double stick, double dt) {
-        int i = side.ordinal();
-        if (Math.abs(stick) < STICK_DEADBAND) {
-            if (movedThisHold[i]) {
-                event(String.format(Locale.US, "%s let go: %s servo at %.3f", stickName(side), side, position[i]));
-            }
-            movedThisHold[i] = false;
-            return;
-        }
-        if (!flippers.isConfigured(side)) return;
-        if (!movedThisHold[i]) {
-            event(String.format(Locale.US, "%s pushed %s: moving the %s flipper", stickName(side),
-                    stick > 0 ? "up" : "down", side));
-        }
-        movedThisHold[i] = true;
-        if (Double.isNaN(position[i])) position[i] = flippers.position(side, Flip.UP);   // first move: from UP
-        position[i] = Range.clip(position[i] + upWay[i] * stick * Math.abs(stick) * MAX_SPEED_PER_SEC * dt,
-                0.0, 1.0);
-        flippers.moveTo(side, position[i]);
+    /** A stick as + for up (a gamepad gives - for up), from whichever gamepad is pushed farther. */
+    private static double stickUp(float gamepad1Y, float gamepad2Y) {
+        double one = 0.0 - gamepad1Y;
+        double two = 0.0 - gamepad2Y;
+        return Math.abs(two) > Math.abs(one) ? two : one;
     }
 
-    /** Saves where a flipper is now as its UP or DOWN position, in the file every flipper program reads. */
-    private void save(Side side, Flip flip) {
-        int i = side.ordinal();
-        if (!flippers.isConfigured(side)) {
-            report("NOT SAVED: no \"" + configName(side) + "\" in the Robot Configuration");
-            return;
-        }
-        if (Double.isNaN(position[i])) {
-            report("NOT SAVED: move the " + side + " flipper first (" + stickName(side) + " or X)");
-            return;
-        }
-        Flip other = flip == Flip.UP ? Flip.DOWN : Flip.UP;
-        // Only against a position saved in THIS run: one saved earlier (maybe wrong, maybe equal to the other)
-        // is being replaced, and must never block saving its replacement.
-        if (savedThisRun[i][other.ordinal()] && Math.abs(position[i] - flippers.position(side, other)) < MIN_TRAVEL) {
-            report(String.format(Locale.US, "NOT SAVED: %s %s would be the same as its saved %s (%.3f). Move it with"
-                    + " the %s first and watch its servo number change", side, flip, other,
-                    flippers.position(side, other), stickName(side)));
-            return;
-        }
-        try {
-            flippers.save(side, flip, position[i]);
-            savedThisRun[i][flip.ordinal()] = true;
-            // The file keeps 4 decimals: send the servo to exactly what was saved (a tiny change, if any)
-            position[i] = flippers.position(side, flip);
-            flippers.moveTo(side, position[i]);
-            report(String.format(Locale.US, "SAVED %s %s = %.3f (%d of 4 saved)", side, flip, position[i],
-                    flippers.savedCount()));
-        } catch (Exception e) {
-            report("!! COULDN'T SAVE " + side + " " + flip + ": " + e.getMessage());
-        }
+    /** Speed from a stick: 0 inside the deadband, otherwise squared (half way = a quarter of the speed). */
+    private static double stickSpeed(double stick) {
+        return Math.abs(stick) < STICK_DEADBAND ? 0.0 : stick * Math.abs(stick) * STICK_SPEED_PER_SEC;
     }
 
-    /**
-     * B held for RESET_HOLD_SEC: RESET EVERYTHING (once per hold). Forgets all four saved positions and starts
-     * this program over: the flippers count as not moved yet, and the sticks go back to the default directions.
-     */
-    private void updateReset(boolean held, double now) {
-        if (!held) {
-            resetHeldSince = Double.NaN;
-            resetDoneThisHold = false;
-            return;
-        }
-        if (resetDoneThisHold) return;
-        if (Double.isNaN(resetHeldSince)) resetHeldSince = now;
-        double left = RESET_HOLD_SEC - (now - resetHeldSince);
-        if (left > 0.0) {
-            last = String.format(Locale.US, "Keep holding B to RESET EVERYTHING: %.1f s", left);
-            return;
-        }
-        resetDoneThisHold = true;
-        try {
-            flippers.clearSaved();
-            for (Side side : Side.values()) {
-                position[side.ordinal()] = Double.NaN;          // not moved yet, as at the start
-                savedThisRun[side.ordinal()][0] = savedThisRun[side.ordinal()][1] = false;
-                upWay[side.ordinal()] = upWayFor(side);         // nothing saved: the default directions
-            }
-            report("RESET EVERYTHING: all 4 saved positions forgotten, program started over (flippers not moved)."
-                    + " Every program uses the defaults until you save new ones");
-        } catch (Exception e) {
-            report("!! COULDN'T RESET: " + e.getMessage());
-        }
-    }
-
-    /** X: both flippers to their other position, UP <-> DOWN, the saved ones (defaults for any not saved). */
-    private void testFlip() {
-        Flip to = otherFlip();
-        flippers.setFlip(to);
-        StringBuilder text = new StringBuilder("X: both flippers " + to);
-        for (Side side : Side.values()) {
-            if (!flippers.isConfigured(side)) continue;
-            position[side.ordinal()] = flippers.position(side, to);
-            text.append(String.format(Locale.US, " | %s %.3f%s", side, position[side.ordinal()],
-                    flippers.isSaved(side, to) ? "" : " (default, not saved)"));
-        }
-        report(text.toString());
-    }
-
-    /**
-     * The flip X goes to: the other one from where the flippers are now (DOWN if they are nearer UP, UP if
-     * they are nearer DOWN), so every press moves them. UP first if this program hasn't moved them yet.
-     */
-    private Flip otherFlip() {
-        double fromUp = 0.0, fromDown = 0.0;
-        boolean moved = false;
-        for (Side side : Side.values()) {
-            double p = position[side.ordinal()];
-            if (Double.isNaN(p)) continue;
-            moved = true;
-            fromUp += Math.abs(p - flippers.position(side, Flip.UP));
-            fromDown += Math.abs(p - flippers.position(side, Flip.DOWN));
-        }
-        if (!moved) return Flip.UP;
-        return fromUp <= fromDown ? Flip.DOWN : Flip.UP;
-    }
-
-    /**
-     * +1 if a higher servo position is toward UP for this flipper, -1 if lower: from its saved UP and DOWN if
-     * both are saved, otherwise from FLIPPER_*_DOWN_WAY in Flippers.java.
-     */
-    private int upWayFor(Side side) {
-        if (flippers.isSaved(side, Flip.UP) && flippers.isSaved(side, Flip.DOWN)) {
-            double up = flippers.position(side, Flip.UP);
-            double down = flippers.position(side, Flip.DOWN);
-            if (up != down) return up > down ? 1 : -1;
-        }
-        return Flippers.downWay(side) > 0 ? -1 : 1;
-    }
-
-    /** The top line: what to do next. */
-    private String nextStep() {
-        if (!flippers.isConfigured(Side.LEFT) && !flippers.isConfigured(Side.RIGHT)) {
-            return "NO FLIPPER SERVOS: add \"" + Flippers.LEFT_NAME + "\" and \"" + Flippers.RIGHT_NAME
-                    + "\" to the Robot Configuration";
-        }
-        for (Side side : Side.values()) {
-            if (!flippers.isConfigured(side)) continue;
-            for (Flip flip : Flip.values()) {
-                if (!savedThisRun[side.ordinal()][flip.ordinal()]) {
-                    return String.format(Locale.US, "Next: %s until the %s flipper is %s, then press %s",
-                            stickName(side), side, flip, saveButton(side, flip));
-                }
-            }
-        }
-        if (flippers.bothConfigured()) {
-            return "All 4 saved. Press X to test. Every flipper program uses them from its next INIT.";
-        }
-        return "Saved for the flipper in the Robot Configuration. Add the other one to set its positions.";
-    }
-
-    /** The two flippers, how many positions are saved, any warnings, and the controls. */
-    private void showPositions() {
-        for (Side side : Side.values()) {
-            if (!flippers.isConfigured(side)) {
-                telemetry.addData(side + " flipper", "NO \"%s\" IN THE ROBOT CONFIGURATION", configName(side));
-                continue;
-            }
-            double p = position[side.ordinal()];
-            telemetry.addData(side + " flipper", Double.isNaN(p) ? "servo not moved yet"
-                    : String.format(Locale.US, "servo at %.3f%s", p, atText(side, p)));
-            double up = flippers.position(side, Flip.UP);
-            double down = flippers.position(side, Flip.DOWN);
-            telemetry.addLine(String.format(Locale.US, "    UP %s   DOWN %s   (%.0f deg apart)",
-                    savedText(side, Flip.UP), savedText(side, Flip.DOWN),
-                    Math.abs(up - down) * Flippers.FLIPPER_SERVO_RANGE_DEG));
-            if (flippers.isSaved(side, Flip.UP) && flippers.isSaved(side, Flip.DOWN)
-                    && Math.abs(up - down) < MIN_TRAVEL) {
-                telemetry.addLine("!! " + side + " UP and DOWN are almost the same: that flipper would barely move");
-            }
-        }
-        telemetry.addData("Gamepad 1", gamepadText(gamepad1));
-        telemetry.addData("Gamepad 2", gamepadText(gamepad2));
-        telemetry.addData("Saved", "%d of 4 this run, %d of 4 in the file on the Control Hub (FIRST/settings/%s)",
-                savedThisRunCount(), flippers.savedCount(), Flippers.FILE_NAME);
-        if (!flippers.readProblem().isEmpty()) {
-            telemetry.addLine("!! Couldn't read the saved positions (" + flippers.readProblem() + "): save them again");
-        }
-        telemetry.addLine();
-        telemetry.addLine("Left stick: move LEFT    D-pad up / down: save LEFT as UP / DOWN");
-        telemetry.addLine("Right stick: move RIGHT  Y / A: save RIGHT as UP / DOWN");
-        telemetry.addLine("X: flip both to their other saved position (UP <-> DOWN), like X in the TeleOp");
-        telemetry.addLine("Hold B 1.5 s: RESET EVERYTHING (forget all 4 saved positions, start over)");
-        telemetry.addLine("Either gamepad works. Logitech: MODE light ON swaps the D-pad and left stick: turn it OFF");
-    }
-
-    /** A position for the Driver Hub, and whether it is saved. */
-    private String savedText(Side side, Flip flip) {
-        String state = savedThisRun[side.ordinal()][flip.ordinal()] ? "saved"
-                : flippers.isSaved(side, flip) ? "saved earlier" : "NOT SAVED (default)";
-        return String.format(Locale.US, "%.3f %s", flippers.position(side, flip), state);
-    }
-
-    private int savedThisRunCount() {
-        int count = 0;
-        for (boolean[] row : savedThisRun) for (boolean saved : row) if (saved) count++;
-        return count;
-    }
-
-    /** " = UP" or " = DOWN" if the servo is at that position (as far as the Driver Hub shows). */
-    private String atText(Side side, double p) {
-        if (Math.abs(p - flippers.position(side, Flip.UP)) < 0.0005) return " = UP";
-        if (Math.abs(p - flippers.position(side, Flip.DOWN)) < 0.0005) return " = DOWN";
-        return "";
-    }
-
-    private static String stickName(Side side) {
-        return side == Side.LEFT ? "left stick" : "right stick";
+    private static String from(boolean onGamepad1) {
+        return onGamepad1 ? " (gamepad 1)" : " (gamepad 2)";
     }
 
     private static String saveButton(Side side, Flip flip) {
-        if (side == Side.LEFT) return flip == Flip.UP ? "D-pad up" : "D-pad down";
-        return flip == Flip.UP ? "Y" : "A";
+        if (side == Side.LEFT) return flip == Flip.UP ? "X" : "A";
+        return flip == Flip.UP ? "Y" : "B";
     }
 
     private static String configName(Side side) {
