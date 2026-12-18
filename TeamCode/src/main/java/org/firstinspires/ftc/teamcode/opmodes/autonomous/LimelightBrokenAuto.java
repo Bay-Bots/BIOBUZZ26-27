@@ -282,6 +282,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
             if (spinMotor == null) telemetry.addLine("!! No \"" + SPIN_MOTOR_NAME + "\": it will drive and park, no shots.");
             if (intakeLeft == null || intakeRight == null) telemetry.addLine("!! \"intakeLeft\" or \"intakeRight\" is missing.");
             if (!flippers.bothConfigured()) telemetry.addLine("!! \"flipperLeft\" or \"flipperRight\" is missing.");
+            if (!flippers.allSaved()) telemetry.addLine(flippers.notSavedWarning());
             telemetry.addData("Shoot at the second spot", SHOOT_AT_SECOND_SPOT);
             telemetry.update();
             sleep(50);
