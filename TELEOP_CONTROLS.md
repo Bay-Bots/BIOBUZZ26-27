@@ -45,24 +45,31 @@ The spin motor still spins (3700 RPM, or a preset) and the trim still works. The
 ## Setting the flipper positions (Flipper Position Setup)
 Run **Flipper Position Setup** (TeleOp list) once, and again whenever a flipper is rebuilt or a servo is changed. It saves the 4 positions (LEFT UP, LEFT DOWN, RIGHT UP, RIGHT DOWN) on the Control Hub. This TeleOp and every auto read them at INIT, so X flips the flippers to exactly those positions. No code change or deploy is needed, and deploying new code keeps them. Until all 4 are saved, the INIT screen says `!! ... flipper positions aren't saved` and the missing ones use the defaults in `Flippers.java`.
 
-Nothing moves until Play and a stick or X. The first time you move a flipper it goes to its UP position, then moves from there.
+The Driver Hub shows the version at the top (`FLIPPER POSITION SETUP v3: X Y A B save`): if it says anything else, the robot has old code, so deploy again.
+
+Nothing moves at INIT. At Play both flippers go to their UP position (the saved one, or the default), the same as every program does. Then follow the top line: LEFT UP, LEFT DOWN, RIGHT UP, RIGHT DOWN.
 
 | Control (either gamepad) | Does |
 |---|---|
 | Left stick up / down | move the LEFT flipper (push a little for fine moves) |
+| D-pad up / down | move the LEFT flipper slowly (for the last little bit) |
 | Right stick up / down | move the RIGHT flipper |
-| D-pad up / down | save where the LEFT flipper is as its UP / DOWN |
-| Y / A | save where the RIGHT flipper is as its UP / DOWN |
-| X | test: flip both to their other saved position (UP / DOWN), like X here |
-| B (hold 1.5 s) | RESET EVERYTHING: forget all 4 saved positions (every program goes back to the defaults) and start the program over. The flippers don't move |
+| X | save where the LEFT flipper is as its **UP** |
+| A | save where the LEFT flipper is as its **DOWN** |
+| Y | save where the RIGHT flipper is as its **UP** |
+| B | save where the RIGHT flipper is as its **DOWN** |
+| LB / RB | test: both flippers to their UP / DOWN positions, the way the TeleOp and the autos move them |
+| BACK, or both triggers (hold 1.5 s) | RESET EVERYTHING: erase all 4 saved positions (every program goes back to the defaults) and send the flippers back to the default UP |
 
-Each save is written right away (the `Last` line says `SAVED`). The top line says what to do next.
+Pushing a stick up makes the servo number go up; watch the flipper and push whichever way it needs. Each save is written right away (the `Last` line says `SAVED LEFT UP = 0.750`). Saving again just replaces that position. If a flipper's UP and DOWN come out the same, the `Last` line warns you: move the flipper, then save again.
 
-Only the sticks and X change the number that gets saved: moving a flipper by hand doesn't count, because a servo can't report where it is. A save that would make a flipper's UP and DOWN the same is refused. The `Gamepad 1` and `Gamepad 2` lines show everything each gamepad sends.
+Only the sticks, the D-pad and LB / RB change the number that gets saved: moving a flipper by hand doesn't count, because a servo can't report where it is.
 
-**If a button seems to do nothing:** look at the `EVENT LOG` at the bottom of the screen. Every press is listed with what it did, for example `D-pad down pressed` then `-> SAVED LEFT DOWN` or `-> NOT SAVED: ...`. If the press isn't listed and the `Gamepad` lines don't show it either, the program never got it:
-- Either gamepad works in this program.
+**If a button seems to do nothing:** look at the `EVENT LOG` on the screen (also in the robot log, tag `FlipperSetup`). Every press is listed with what it did, for example `X pressed (gamepad 1)` then `-> SAVED LEFT UP = 0.750` or `-> NOT SAVED: ...`. The `Gamepad 1` and `Gamepad 2` lines show everything each gamepad sends right now. If a press isn't in the log and doesn't show on the `Gamepad` lines, the program never got it:
+- Either gamepad works in this program. Check the gamepad is paired (press START + A, or START + B).
 - On a **Logitech** gamepad with the **MODE** light on, the D-pad and the left stick are swapped. Press MODE so the light is off.
+- If the numbers change but a flipper doesn't move: check the servo is plugged into the port the Robot Configuration says, and that it is in servo (not continuous) mode.
+- `!! PROGRAM ERROR` on the screen: send that line to the programmers.
 
 ## Before a match / at the pit
 Run **Limelight Doctor** (TeleOp list). Its top line says what is wrong: no Limelight in the configuration, nothing answering (cable / power / booting), wrong pipeline, data but no tags, or all OK. It also turns the turret (left stick) and spins the motor (Y) to test them alone.
