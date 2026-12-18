@@ -47,7 +47,7 @@ Run **Flipper Position Setup** (TeleOp list) once, and again whenever a flipper 
 
 Nothing moves until Play and a stick or X. The first time you move a flipper it goes to its UP position, then moves from there.
 
-| Control (gamepad 1) | Does |
+| Control (either gamepad) | Does |
 |---|---|
 | Left stick up / down | move the LEFT flipper (push a little for fine moves) |
 | Right stick up / down | move the RIGHT flipper |
@@ -58,7 +58,11 @@ Nothing moves until Play and a stick or X. The first time you move a flipper it 
 
 Each save is written right away (the `Last` line says `SAVED`). The top line says what to do next.
 
-Only the sticks and X change the number that gets saved: moving a flipper by hand doesn't count, because a servo can't report where it is. A save that would make a flipper's UP and DOWN the same is refused. The `Sticks` line shows what the sticks read, so you can check they work.
+Only the sticks and X change the number that gets saved: moving a flipper by hand doesn't count, because a servo can't report where it is. A save that would make a flipper's UP and DOWN the same is refused. The `Gamepad 1` and `Gamepad 2` lines show everything each gamepad sends.
+
+**If a button seems to do nothing:** look at the `EVENT LOG` at the bottom of the screen. Every press is listed with what it did, for example `D-pad down pressed` then `-> SAVED LEFT DOWN` or `-> NOT SAVED: ...`. If the press isn't listed and the `Gamepad` lines don't show it either, the program never got it:
+- Either gamepad works in this program.
+- On a **Logitech** gamepad with the **MODE** light on, the D-pad and the left stick are swapped. Press MODE so the light is off.
 
 ## Before a match / at the pit
 Run **Limelight Doctor** (TeleOp list). Its top line says what is wrong: no Limelight in the configuration, nothing answering (cable / power / booting), wrong pipeline, data but no tags, or all OK. It also turns the turret (left stick) and spins the motor (Y) to test them alone.
