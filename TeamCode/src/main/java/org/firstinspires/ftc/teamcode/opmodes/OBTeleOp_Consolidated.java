@@ -199,6 +199,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // as centered; past it the power starts from 0, so there is no jump. The INIT screen warns if a stick
     // of gamepad 1 rests past it, and the Driver Hub's "Gamepad 1" line shows what the sticks read.
     private static final double DEADBAND = 0.15;
+
+    // Wheel power under this can't really move the robot. A stick that comes back to rest a little off center
+    // after you let go of it (a worn gamepad) still asked for about that much, so after you had driven, the
+    // wheels kept turning slowly instead of braking: a drift. A drive command whose biggest wheel power is
+    // under this is sent as exactly 0, so the wheels BRAKE. With DEADBAND 0.15 a stick resting up to about
+    // 0.38 off center is ignored. The Driver Hub's "Wheel power" line says "braking" when 0 is sent.
+    private static final double MIN_DRIVE_POWER = 0.06;
     private static final double EXPO_DRIVE = 2.0; // >1 softens low-end; 1.0 = linear
 
     // +20% turning speed
@@ -413,6 +420,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // DRIVE and INTAKE state (for the Driver Station)
     // =========================
     private double driveSpeedMult = 0.8;              // the drive's speedMult on the last loop
+    private final double[] wheelPower = new double[4]; // FL, FR, BL, BR as last sent, for the Driver Hub
     private double intakePower = 0.0;                 // the power the intake motors were last given
 
     // =========================
@@ -781,6 +789,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     /** Direct power set by wheel (already normalized/clipped by caller). */
     private void setDriverMotorPower(double frontRight, double frontLeft,
                                      double backRight, double backLeft) {
+        wheelPower[0] = Range.clip(frontLeft, -1, 1);
+        wheelPower[1] = Range.clip(frontRight, -1, 1);
+        wheelPower[2] = Range.clip(backLeft, -1, 1);
+        wheelPower[3] = Range.clip(backRight, -1, 1);
         motorFrontRight.setPower(Range.clip(frontRight, -1, 1));
         motorFrontLeft.setPower(Range.clip(frontLeft,  -1, 1));
         motorBackRight.setPower(Range.clip(backRight,  -1, 1));
@@ -803,6 +815,14 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         double max = Math.max(1.0,
                 Math.max(Math.max(Math.abs(fl), Math.abs(fr)),
                         Math.max(Math.abs(bl), Math.abs(br))));
+
+        // Too little power to move the robot (like a stick resting a bit off center after you let go): send
+        // exactly 0 instead, so the wheels BRAKE rather than turning slowly (see MIN_DRIVE_POWER)
+        double largest = Math.max(Math.max(Math.abs(fl), Math.abs(fr)), Math.max(Math.abs(bl), Math.abs(br))) / max;
+        if (largest < MIN_DRIVE_POWER) {
+            setDriverPowerZERO();
+            return;
+        }
 
         // IMPORTANT: map computed wheel powers to the correct motors.
         // setDriverMotorPower(frontRight, frontLeft, backRight, backLeft)
@@ -1665,6 +1685,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         telemetry.addData("Drive", driveSpeedMult > 1.0 ? "FAST (B held)" : "normal");
         telemetry.addData("Gamepad 1", "left stick x %.2f y %.2f, right stick x %.2f (under %.2f counts as centered)",
                 gamepad1.left_stick_x, gamepad1.left_stick_y, gamepad1.right_stick_x, DEADBAND);
+        boolean braking = wheelPower[0] == 0 && wheelPower[1] == 0 && wheelPower[2] == 0 && wheelPower[3] == 0;
+        telemetry.addData("Wheel power", "FL %.2f FR %.2f BL %.2f BR %.2f%s", wheelPower[0], wheelPower[1],
+                wheelPower[2], wheelPower[3], braking ? " (0 sent: braking)" : "");
         telemetry.addData("Intake", intakePower < 0.0 ? "BACKWARDS (RB)" : intakePower > 0.0 ? "IN (RT)" : "off");
         telemetry.addData("Flippers", flipperText());
 
