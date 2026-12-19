@@ -8,7 +8,7 @@
 
 It starts on the alliance of the last auto. Until Play the light shows the alliance (red / blue). If an auto ran in the last 5 minutes, the odometry starts where the auto ended (the Driver Hub "Odometry" line says so).
 
-## Gamepad 1 (driver) - same as before, plus the D-pad and Y
+## Gamepad 1 (driver) - same as before, plus the D-pad left/right and Y (D-pad up/down does nothing)
 | Control | Does |
 |---|---|
 | Left stick | drive / strafe |
@@ -19,7 +19,6 @@ It starts on the alliance of the last auto. Until Play the light shows the allia
 | RB (hold) | intake out (wins over RT) |
 | LT | spin motor ON |
 | LB | spin motor OFF (it coasts down, no hard brake) |
-| D-pad up / down | RPM trim +50 / -50 |
 | D-pad left / right (hold) | turn the turret by hand (turret MANUAL, light violet) |
 | Y | turret back to AUTO (Limelight lock) |
 
@@ -29,7 +28,7 @@ It starts on the alliance of the last auto. Until Play the light shows the allia
 | LT / LB | spin motor ON / OFF |
 | A / B / Y | fixed RPM: NEAR 3400 / MID 3800 / FAR 4100 (`PRESET_RPM_*`) |
 | X | back to auto RPM (from the Limelight distance), trim 0 |
-| D-pad up / down | RPM trim +50 / -50 |
+| D-pad up / down | RPM trim +50 / -50, at most ±200 (the top line shows it; X resets it) |
 | Right stick left/right | turn the turret by hand |
 | Right stick button | turret back to AUTO |
 

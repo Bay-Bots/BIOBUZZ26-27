@@ -45,13 +45,13 @@ import java.util.List;
  *   Right bumper (RB)     hold: run the intake backwards (wins if RT is held too)
  *   Left trigger (LT)     press: start the motor spin
  *   Left bumper (LB)      press: stop the motor spin (it coasts down)
- *   D-pad up / down       RPM trim +50 / -50 (adds to every speed, shown on the Driver Hub)
+ *   D-pad up / down       nothing (the RPM trim is on gamepad 2 only, so it can't creep up by accident)
  *   D-pad left / right    hold: turn the turret by hand (turret MANUAL)
  *   Y                     turret back to AUTO (Limelight lock)
  * GAMEPAD 2 (optional operator; nothing here fights gamepad 1)
  *   LT / LB               start / stop the motor spin
  *   A / B / Y             fixed RPM: NEAR / MID / FAR (PRESET_RPM_*)    X: back to auto RPM, trim 0
- *   D-pad up / down       RPM trim +50 / -50
+ *   D-pad up / down       RPM trim +50 / -50, at most MAX_RPM_TRIM (200) either way (shown on the top line)
  *   Right stick (left/right) turn the turret by hand    Right stick button: turret back to AUTO
  *
  * READY TO SHOOT = the motor is within AT_SPEED_TOLERANCE_RPM of its target and the turret is locked
@@ -139,8 +139,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     private static final String[] CONTROLS_TEXT = {
             "GP1: sticks drive | B hold fast | X flippers | RT intake | RB intake out",
-            "GP1: LT spin ON | LB spin OFF | Dpad up/down RPM trim | Dpad left/right turret by hand | Y turret auto",
-            "GP2: LT/LB spin on/off | A/B/Y RPM near/mid/far | X auto RPM | Dpad trim | R stick turret, R stick btn auto",
+            "GP1: LT spin ON | LB spin OFF | Dpad left/right turret by hand | Y turret auto",
+            "GP2: LT/LB spin on/off | A/B/Y RPM near/mid/far | X auto RPM | Dpad up/down trim (max 200) | R stick turret, R stick btn auto",
     };
 
     // =========================
@@ -174,7 +174,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     // RPM: trim step (D-pad up/down) and the gamepad2 presets (tune these on the practice field)
     private static final double RPM_TRIM_STEP = 50.0;
-    private static final double MAX_RPM_TRIM = 1000.0;
+    // The trim was up to 1000 and on both gamepads: it reached +1000 and the spin ran at 4800 instead of
+    // 3800. Now only gamepad 2 trims, at most this much either way, and the top line shows it.
+    private static final double MAX_RPM_TRIM = 200.0;
     private static final double PRESET_RPM_NEAR = 3400.0;
     private static final double PRESET_RPM_MID  = ShooterRpmTable.DEFAULT_RPM;
     private static final double PRESET_RPM_FAR  = 4100.0;
@@ -507,7 +509,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private double actualRpm = 0.0;
     private boolean readyToShoot = false;
     private double lastTelemetrySec = -1.0;
-    private final Edge gp1Up = new Edge(), gp1Down = new Edge(), gp1Y = new Edge();
+    private final Edge gp1Y = new Edge();
     private final Edge gp2Up = new Edge(), gp2Down = new Edge(), gp2A = new Edge(), gp2B = new Edge();
     private final Edge gp2X = new Edge(), gp2Y = new Edge(), gp2Stick = new Edge();
 
@@ -947,12 +949,12 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         actualRpm = ticksPerSecToRpm(motor.getVelocity());   // once per loop (bulk read)
     }
 
-    /** D-pad up/down (either gamepad): trim. Gamepad2 A/B/Y: presets, X: back to auto RPM and trim 0. */
+    /** Gamepad2 only: D-pad up/down trim, A/B/Y presets, X back to auto RPM and trim 0. */
     private void updateRpmButtons() {
-        if (gp1Up.pressed(gamepad1.dpad_up) | gp2Up.pressed(gamepad2.dpad_up)) {
+        if (gp2Up.pressed(gamepad2.dpad_up)) {
             rpmTrim = Math.min(rpmTrim + RPM_TRIM_STEP, MAX_RPM_TRIM);
         }
-        if (gp1Down.pressed(gamepad1.dpad_down) | gp2Down.pressed(gamepad2.dpad_down)) {
+        if (gp2Down.pressed(gamepad2.dpad_down)) {
             rpmTrim = Math.max(rpmTrim - RPM_TRIM_STEP, -MAX_RPM_TRIM);
         }
         if (gp2A.pressed(gamepad2.a)) presetRpm = PRESET_RPM_NEAR;
@@ -1655,7 +1657,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     /** The top line of the Driver Hub: READY, or what it is waiting for. */
     private String statusLine() {
-        String rpm = String.format("%.0f/%.0f RPM", actualRpm, targetRpm);
+        String rpm = String.format("%.0f/%.0f RPM", actualRpm, targetRpm)
+                + (rpmTrim != 0.0 ? String.format(" (TRIM %+.0f, gamepad 2 X resets)", rpmTrim) : "");
         String limelightDown = limelight.isLost() ? " | LIMELIGHT DOWN: " + limelight.shortStatus() : "";
         if (readyToShoot) {
             return ">> READY TO SHOOT  " + rpm + (limelight.isLost() || turretManual ? " (aim by eye)" : "") + limelightDown;
