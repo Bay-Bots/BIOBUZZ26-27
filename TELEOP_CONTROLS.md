@@ -1,14 +1,14 @@
 # OB TeleOp Consolidated - controls
 
 ## INIT (before Play)
-| Button (either gamepad) | Does |
+| Button (gamepad 1) | Does |
 |---|---|
 | X | BLUE alliance (turret looks for tags 38-45) |
 | B | RED alliance (tags 30-37) |
 
 It starts on the alliance of the last auto. Until Play the light shows the alliance (red / blue). If an auto ran in the last 5 minutes, the odometry starts where the auto ended (the Driver Hub "Odometry" line says so).
 
-## Gamepad 1 (driver) - same as before, plus the D-pad left/right and Y (D-pad up/down does nothing)
+## Gamepad 1 - the only gamepad (gamepad 2 does nothing; D-pad up/down does nothing)
 | Control | Does |
 |---|---|
 | Left stick | drive / strafe |
@@ -17,31 +17,20 @@ It starts on the alliance of the last auto. Until Play the light shows the allia
 | X | flippers up / down (to the positions saved with Flipper Position Setup) |
 | RT (hold) | intake in |
 | RB (hold) | intake out (wins over RT) |
-| LT | spin motor ON |
-| LB | spin motor OFF (it coasts down, no hard brake) |
+| LT (press) | spin motor ON; press again: OFF (it coasts down, no hard brake) |
 | D-pad left / right (hold) | turn the turret by hand (turret MANUAL, light violet) |
 | Y | turret back to AUTO (Limelight lock) |
 
-## Gamepad 2 (optional operator) - nothing here fights gamepad 1
-| Control | Does |
-|---|---|
-| LT / LB | spin motor ON / OFF |
-| A / B / Y | fixed RPM: NEAR 3400 / MID 3800 / FAR 4100 (`PRESET_RPM_*`) |
-| X | back to auto RPM (from the Limelight distance), trim 0 |
-| D-pad up / down | RPM trim +50 / -50, at most ±200 (the top line shows it; X resets it) |
-| Right stick left/right | turn the turret by hand |
-| Right stick button | turret back to AUTO |
-
 ## Reading the robot
 - **Top line of the Driver Hub**: `READY TO SHOOT` or what it waits for (`SPIN OFF: press LT`, `WAIT: spinning up`, `WAIT: turret aligning/searching`). `LIMELIGHT DOWN` is added when the Limelight sends nothing.
-- **READY TO SHOOT** = spin motor within 100 RPM of its target and the turret locked, for 0.3 s in a row (if the Limelight is down or the turret is manual, only the speed counts: aim by eye). Once ready, it stays ready until the speed is off by more than 200 RPM. Both gamepads rumble twice; the light turns steady green.
+- **READY TO SHOOT** = spin motor within 100 RPM of its target and the turret locked, for 0.3 s in a row (if the Limelight is down or the turret is manual, only the speed counts: aim by eye). Once ready, it stays ready until the speed is off by more than 200 RPM. Gamepad 1 rumbles twice; the light turns steady green.
 - **Light** (never flashes; it changes only after a new color has held for 0.3 s): green = READY TO SHOOT, yellow = aiming (aligning, or locked while the spin motor isn't at speed), red = searching, violet = turret by hand, off = no Limelight data for 2 s. Before Play: red / blue = the alliance picked.
-- **Spin speed (auto RPM)**: 3800 RPM at 130 cm floor distance, 6 RPM less for every whole cm closer and 6 more for every cm farther (`ShooterRpmTable`). Check the `Floor distance` line against a tape measure: if it reads long, the RPM comes out too high (fix the tag size in the Limelight's AprilTag pipeline). `!! SPIN TOO FAST` / `TOO SLOW` on the top line means the actual speed stayed 250 RPM off the target for 3 s: check `spinMotor`'s motor type in the Robot Configuration, and `SPIN_PIDF` in `ShooterRpmTable` (`USE_SPIN_PIDF = false` goes back to the hub's defaults).
+- **Spin speed (auto RPM)**: 3800 RPM at 130 cm floor distance (along the floor, from under the Limelight lens to the spot on the floor right under the middle of the tag row), 6 RPM less for every whole cm closer and 6 more for every cm farther (`ShooterRpmTable`). Check the `Floor distance` line against a tape measure: if it reads long, the RPM comes out too high (fix the tag size in the Limelight's AprilTag pipeline). `!! SPIN TOO FAST` / `TOO SLOW` on the top line means the actual speed stayed 250 RPM off the target for 3 s: check `spinMotor`'s motor type in the Robot Configuration, and `SPIN_PIDF` in `ShooterRpmTable` (`USE_SPIN_PIDF = false` goes back to the hub's defaults).
 - **If the robot creeps or drifts by itself** (also after you've driven and let go): look at the `Gamepad 1` and `Wheel power` lines. A stick resting up to about 0.38 off center is ignored and `Wheel power` says `braking`. If a stick reads more than that after you let go, the gamepad is worn out: use another one. If `Wheel power` says `braking` and the robot still moves, the drift is mechanical, not the code. The INIT screen also warns if a stick rests past 0.15 before Play.
 - **Turret search**: with the auto's pose it looks toward the alliance's HIVE by odometry for 3 s, then sweeps its whole travel (about 9.5 s), and repeats. If the odometry look finds no tag twice in a row while the Limelight is sending data, it only sweeps from then on and the "Section" line says to check `SERVO_POS_FACING_FRONT` (Limelight Doctor, B). With no pose it just sweeps.
 
 ## If the Limelight is down
-The spin motor still spins (3800 RPM, or a preset) and the trim still works. The turret keeps searching (toward the HIVE by odometry when the auto's pose is known, else sweeping). Use gamepad 2 presets or the D-pad trim and aim the robot by eye. If `camServo` is missing from the Robot Configuration the TeleOp still drives and shoots (the Driver Hub says it is missing).
+The spin motor still spins, at 3800 RPM: the speed for 130 cm floor distance, so shoot from about there. The turret keeps searching (toward the HIVE by odometry when the auto's pose is known, else sweeping). Aim the robot by eye. If `camServo` is missing from the Robot Configuration the TeleOp still drives and shoots (the Driver Hub says it is missing).
 
 ## Setting the flipper positions (Flipper Position Setup)
 Run **Flipper Position Setup** (TeleOp list) once, and again whenever a flipper is rebuilt or a servo is changed. It saves the 4 positions (LEFT UP, LEFT DOWN, RIGHT UP, RIGHT DOWN) on the Control Hub. This TeleOp and every auto read them at INIT, so X flips the flippers to exactly those positions. No code change or deploy is needed, and deploying new code keeps them. Until all 4 are saved, the INIT screen says `!! ... flipper positions aren't saved` and the missing ones use the defaults in `Flippers.java`.

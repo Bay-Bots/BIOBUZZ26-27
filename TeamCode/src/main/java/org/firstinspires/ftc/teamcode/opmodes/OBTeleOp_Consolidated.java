@@ -30,38 +30,32 @@ import java.util.List;
 /*
  * OB TeleOp Consolidated
  * The mecanum drive, the Limelight tag lock with auto RPM, and the two-motor intake, together in
- * one TeleOp. One driver can do everything on gamepad1; gamepad2 (optional) can run the shooter.
+ * one TeleOp. Everything is on gamepad 1: there is no second gamepad (gamepad 2 does nothing).
  * The full control sheet is TELEOP_CONTROLS.md at the top of the repository.
  *
  * INIT: X = BLUE alliance, B = RED (starts on the alliance of the last auto; the light shows it until
  *   Play). If an auto ran in the last 5 minutes, the odometry starts where the auto ended.
  *
- * GAMEPAD 1 (the same as before, plus the D-pad and Y)
+ * GAMEPAD 1 (the only gamepad)
  *   Left stick            drive and strafe
  *   Right stick           turn
  *   B (hold)              fast mode
  *   X (press)             flippers: UP -> DOWN, press again: DOWN -> UP. Nothing else moves.
  *   Right trigger (RT)    hold: run the intake
  *   Right bumper (RB)     hold: run the intake backwards (wins if RT is held too)
- *   Left trigger (LT)     press: start the motor spin
- *   Left bumper (LB)      press: stop the motor spin (it coasts down)
- *   D-pad up / down       nothing (the RPM trim is on gamepad 2 only, so it can't creep up by accident)
+ *   Left trigger (LT)     press: motor spin ON, press again: OFF (it coasts down). A toggle.
+ *   D-pad up / down       nothing (no RPM trim: the speed always follows the auto RPM rule)
  *   D-pad left / right    hold: turn the turret by hand (turret MANUAL)
  *   Y                     turret back to AUTO (Limelight lock)
- * GAMEPAD 2 (optional operator; nothing here fights gamepad 1)
- *   LT / LB               start / stop the motor spin
- *   A / B / Y             fixed RPM: NEAR / MID / FAR (PRESET_RPM_*)    X: back to auto RPM, trim 0
- *   D-pad up / down       RPM trim +50 / -50, at most MAX_RPM_TRIM (200) either way (shown on the top line)
- *   Right stick (left/right) turn the turret by hand    Right stick button: turret back to AUTO
  *
  * READY TO SHOOT = the motor is within AT_SPEED_TOLERANCE_RPM of its target and the turret is locked
  *   (or the Limelight is down / the turret is manual, so only the speed counts), for READY_CONFIRM_SEC.
- *   Both gamepads rumble twice, the light turns steady green, and the top line of the Driver Hub says READY.
+ *   Gamepad 1 rumbles twice, the light turns steady green, and the top line of the Driver Hub says READY.
  *
  * The camera turret needs no buttons: it finds the tags and aims at them by itself. If the Limelight
  *   sends nothing, it still searches (by odometry toward the alliance's HIVE when the auto's pose is
  *   known, else sweeping; see ODO_LOOK_SEC for the fallback to full sweeps) and the motor still spins
- *   at DEFAULT_RPM (3800) + trim.
+ *   at DEFAULT_RPM (3800).
  *
  * DRIVE - the drive from "OB TeleOp + Shooter (Velocity)", copied here unchanged: RobotStructure's
  *   motor setup and driveFromGamepad(), and the fast mode from that TeleOp's loop (held on B here,
@@ -84,10 +78,10 @@ import java.util.List;
  *   the data is coming, and counts dropouts.
  *
  * PART B - AUTO RPM FROM TAG DISTANCE - the same as "Limelight Tag Lock + Auto RPM", except:
- *   - The buttons: the motor does not spin until you press LT, and LB stops it.
+ *   - The button: the motor does not spin until you press LT, and the next LT press stops it (a toggle).
  *   - The distance is measured to the middle of the tag's row, where the turret aims.
  *   While it spins, its speed comes from the floor distance (the auto RPM rule in ShooterRpmTable:
- *   3800 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer). Until the camera has
+ *   3800 RPM at 130 cm of floor distance, 6 RPM more per cm farther and 6 less per cm closer). Until the camera has
  *   measured a distance (no Limelight, or no tag seen yet) it spins at DEFAULT_RPM (3800). When the
  *   tag is out of view, it keeps the speed for the last distance measured.
  *
@@ -136,15 +130,17 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =========================
     // A trigger counts as pressed once it is pushed in past this far (0 = let go, 1 = all the way)
     private static final double TRIGGER_PRESSED = 0.5;
+    // LT toggles the motor spin: after a press, LT must be let go to below this before the next press
+    // counts (so a trigger held near TRIGGER_PRESSED can't flip the spin on and off)
+    private static final double TRIGGER_RELEASED = 0.2;
 
     private static final String[] CONTROLS_TEXT = {
             "GP1: sticks drive | B hold fast | X flippers | RT intake | RB intake out",
-            "GP1: LT spin ON | LB spin OFF | Dpad left/right turret by hand | Y turret auto",
-            "GP2: LT/LB spin on/off | A/B/Y RPM near/mid/far | X auto RPM | Dpad up/down trim (max 200) | R stick turret, R stick btn auto",
+            "GP1: LT spin ON/OFF (press to toggle) | Dpad left/right turret by hand | Y turret auto",
     };
 
     // =========================
-    // TeleOp helpers: alliance, odometry, RPM presets/trim, manual turret, READY
+    // TeleOp helpers: alliance, odometry, manual turret, READY
     // =========================
     // A pose saved by an auto at most this long ago starts the odometry (PoseStorage)
     private static final double POSE_MAX_AGE_SEC = 300.0;
@@ -166,20 +162,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private static final double ODO_AIM_SPEED_DEG_PER_SEC = 150.0;
     private static final int MAX_ODOMETRY_MISSES = 2;
 
-    // Turret by hand (D-pad left/right, gamepad2 right stick)
+    // Turret by hand (D-pad left/right)
     private static final double MANUAL_TURRET_DEG_PER_SEC = 90.0;
-    private static final double STICK_DEADBAND = 0.2;
-    // MANUAL starts only after the D-pad/stick is held this long, so a bumped D-pad doesn't take over
+    // MANUAL starts only after the D-pad is held this long, so a bumped D-pad doesn't take over
     private static final double MANUAL_ENTER_SEC = 0.25;
 
-    // RPM: trim step (D-pad up/down) and the gamepad2 presets (tune these on the practice field)
-    private static final double RPM_TRIM_STEP = 50.0;
-    // The trim was up to 1000 and on both gamepads: it reached +1000 and the spin ran at 4800 instead of
-    // 3800. Now only gamepad 2 trims, at most this much either way, and the top line shows it.
-    private static final double MAX_RPM_TRIM = 200.0;
-    private static final double PRESET_RPM_NEAR = 3400.0;
-    private static final double PRESET_RPM_MID  = ShooterRpmTable.DEFAULT_RPM;
-    private static final double PRESET_RPM_FAR  = 4100.0;
+    // No RPM trim and no presets: the spin always follows the auto RPM rule (ShooterRpmTable: 3800 RPM at
+    // 130 cm floor distance). A trim of up to +1000 is how it once ran at 4800.
 
     // "At speed": the actual RPM is this close to the target (the same as the auto)
     private static final double AT_SPEED_TOLERANCE_RPM = 100.0;
@@ -383,7 +372,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private static final double DEFAULT_RPM = ShooterRpmTable.DEFAULT_RPM;
 
     // The speed for a distance comes from ShooterRpmTable.autoRpmForFloorDistance(): 3800 RPM at
-    // 130 cm, 6 RPM more per cm farther and 6 less per cm closer. Change it there (the autos use it too).
+    // 130 cm floor distance, 6 RPM more per cm farther and 6 less per cm closer. Change it there (the autos use it too).
 
     // Smooths out jitter in the distance reading so the motor speed does not wobble.
     // 1.0 = no smoothing (follows every reading), smaller = smoother but slower to react.
@@ -482,7 +471,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     private MotorMode motorMode = MotorMode.STOPPED;
     private double targetRpm = DEFAULT_RPM;
-    private boolean prevSpinStart = false;
+    private boolean spinTriggerDown = false;   // LT is pushed in (LT toggles the spin once per press)
 
     private boolean haveDistance = false;    // true once a good distance has been measured
     private double smoothedDistanceIn = 0.0; // filtered distance the RPM is based on
@@ -504,14 +493,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private boolean odometryLookHadData = false;   // the Limelight sent data during this odometry look
     private boolean turretManual = false;
     private double manualHoldSec = 0.0;
-    private double rpmTrim = 0.0;
-    private double presetRpm = 0.0;          // 0: auto RPM from the distance
     private double actualRpm = 0.0;
     private boolean readyToShoot = false;
     private double lastTelemetrySec = -1.0;
     private final Edge gp1Y = new Edge();
-    private final Edge gp2Up = new Edge(), gp2Down = new Edge(), gp2A = new Edge(), gp2B = new Edge();
-    private final Edge gp2X = new Edge(), gp2Y = new Edge(), gp2Stick = new Edge();
 
     /** Rising-edge detector for a button. */
     private static final class Edge {
@@ -599,8 +584,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         // flippers already went to their start positions above; everything else waits for Play.
         while (opModeInInit()) {
             for (LynxModule hub : hubs) hub.clearBulkCache();
-            if (gamepad1.x || gamepad2.x) setAlliance(false);
-            if (gamepad1.b || gamepad2.b) setAlliance(true);
+            if (gamepad1.x) setAlliance(false);
+            if (gamepad1.b) setAlliance(true);
             setLight(redAlliance ? RgbIndicatorLight.RED : RgbIndicatorLight.BLUE);
             limelight.read();
             telemetry.addLine(String.format(">> %s ALLIANCE (tags %s)   X = BLUE, B = RED",
@@ -631,9 +616,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         searchTimer.reset();
 
         // The motor spin stays off until LT is pressed. Don't count an LT that was already held
-        // when Play was pressed.
+        // when Play was pressed: it has to be let go first.
         motorMode = MotorMode.STOPPED;
-        prevSpinStart = spinStartHeld();
+        spinTriggerDown = gamepad1.left_trigger > TRIGGER_RELEASED;
         // The same for X: the flippers flip only on a new press after Play
         prevFlipperButton = flipperButtonHeld();
         // Buttons held at Play don't count (the Edge detectors start "held")
@@ -669,8 +654,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
             sendTurret();
 
-            // PART B: Motor speed from tag distance (LT starts it, LB stops it), presets and trim
-            updateRpmButtons();
+            // PART B: Motor speed from tag distance (LT turns it on, and off again)
             updateMotor();
             updateReady(dt);
             updateLight();
@@ -686,7 +670,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
         setDriverPowerZERO();
         setIntakePower(0.0);
-        motor.setMotorDisable();   // coast down, like LB (setPower(0) would brake the flywheel hard)
+        motor.setMotorDisable();   // coast down, like LT off (setPower(0) would brake the flywheel hard)
         setLight(RgbIndicatorLight.OFF);
         limelight.stop();
     }
@@ -696,11 +680,22 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =====================================================================================
     private boolean intakeInHeld()  { return gamepad1.right_trigger > TRIGGER_PRESSED; }  // RT
     private boolean intakeOutHeld() { return gamepad1.right_bumper; }                     // RB
-    private boolean spinStartHeld() { return gamepad1.left_trigger > TRIGGER_PRESSED      // LT (either gamepad)
-                                          || gamepad2.left_trigger > TRIGGER_PRESSED; }
-    private boolean spinStopHeld()  { return gamepad1.left_bumper || gamepad2.left_bumper; } // LB (either gamepad)
     private boolean fastHeld()      { return gamepad1.b; }                                // B (hold)
     private boolean flipperButtonHeld() { return gamepad1.x; }                            // X (press)
+
+    /** LT (press): true once per press. LT toggles the motor spin on and off. */
+    private boolean spinTogglePressed() {
+        double lt = gamepad1.left_trigger;
+        if (spinTriggerDown) {
+            if (lt < TRIGGER_RELEASED) spinTriggerDown = false;   // let go: the next press counts
+            return false;
+        }
+        if (lt > TRIGGER_PRESSED) {
+            spinTriggerDown = true;
+            return true;
+        }
+        return false;
+    }
 
     // =====================================================================================
     // DRIVE - copied from RobotStructure and OB TeleOp + Shooter, unchanged except that fast mode
@@ -886,8 +881,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     // =====================================================================================
     // PART B - AUTO RPM FROM TAG DISTANCE
-    // LT starts the motor, LB stops it. While it runs, the speed comes from the floor distance
-    // (ShooterRpmTable.autoRpmForFloorDistance: 3800 RPM at 130 cm, +-6 RPM per cm).
+    // LT turns the motor on, the next LT press turns it off. While it runs, the speed comes from the floor
+    // distance (ShooterRpmTable.autoRpmForFloorDistance: 3800 RPM at 130 cm floor distance, +-6 RPM per cm).
     // =====================================================================================
     private void updateMotor() {
         // Measure the distance every loop (even while stopped) so the Driver Station shows it,
@@ -898,17 +893,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         // distance and go back to DEFAULT_RPM (3800). A shorter dropout keeps the speed.
         if (limelight.isLost()) haveDistance = false;
 
-        // Edge detection: only react on the moment LT goes from let go -> pressed
-        boolean start = spinStartHeld();
-        boolean startPressed = start && !prevSpinStart;
-        prevSpinStart = start;
-
-        if (spinStopHeld()) {
-            // Stop wins over everything else
-            motorMode = MotorMode.STOPPED;
-        } else if (motorMode == MotorMode.STOPPED && startPressed) {
-            // Start. The speed is picked below, the same as while it runs.
-            motorMode = MotorMode.WAITING_FOR_TAG;
+        // LT toggles: each new press turns the motor spin on, or off again (it coasts down).
+        // On: the speed is picked below, the same as while it runs.
+        if (spinTogglePressed()) {
+            motorMode = (motorMode == MotorMode.STOPPED) ? MotorMode.WAITING_FOR_TAG : MotorMode.STOPPED;
         }
 
         if (motorMode != MotorMode.STOPPED) {
@@ -923,9 +911,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
                 motorMode = MotorMode.WAITING_FOR_TAG;
                 baseRpm = DEFAULT_RPM;
             }
-            // A gamepad2 preset replaces the auto RPM; the trim adds to either
-            if (presetRpm > 0.0) baseRpm = presetRpm;
-            targetRpm = Range.clip(baseRpm + rpmTrim, 0.0, MAX_RPM);
+            targetRpm = Range.clip(baseRpm, 0.0, MAX_RPM);
         }
 
         if (motorMode == MotorMode.STOPPED) {
@@ -949,23 +935,6 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         actualRpm = ticksPerSecToRpm(motor.getVelocity());   // once per loop (bulk read)
     }
 
-    /** Gamepad2 only: D-pad up/down trim, A/B/Y presets, X back to auto RPM and trim 0. */
-    private void updateRpmButtons() {
-        if (gp2Up.pressed(gamepad2.dpad_up)) {
-            rpmTrim = Math.min(rpmTrim + RPM_TRIM_STEP, MAX_RPM_TRIM);
-        }
-        if (gp2Down.pressed(gamepad2.dpad_down)) {
-            rpmTrim = Math.max(rpmTrim - RPM_TRIM_STEP, -MAX_RPM_TRIM);
-        }
-        if (gp2A.pressed(gamepad2.a)) presetRpm = PRESET_RPM_NEAR;
-        if (gp2B.pressed(gamepad2.b)) presetRpm = PRESET_RPM_MID;
-        if (gp2Y.pressed(gamepad2.y)) presetRpm = PRESET_RPM_FAR;
-        if (gp2X.pressed(gamepad2.x)) {
-            presetRpm = 0.0;
-            rpmTrim = 0.0;
-        }
-    }
-
     /**
      * READY TO SHOOT: spinning, within AT_SPEED_TOLERANCE_RPM of the target, and the turret locked (only
      * the speed counts while the Limelight is down or the turret is by hand), for READY_CONFIRM_SEC in a
@@ -982,7 +951,6 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         boolean show = ready && (readyToShoot || readySec >= READY_CONFIRM_SEC);
         if (show && !readyToShoot) {
             gamepad1.rumbleBlips(2);
-            gamepad2.rumbleBlips(2);
         }
         readyToShoot = show;
     }
@@ -1622,16 +1590,13 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     }
 
     /**
-     * D-pad left/right (gamepad1) or the right stick (gamepad2) turn the turret by hand: turret MANUAL.
-     * Y (gamepad1) or the right stick button (gamepad2): back to AUTO, searching from where it is.
+     * D-pad left/right turn the turret by hand: turret MANUAL.
+     * Y: back to AUTO, searching from where it is.
      */
     private void updateTurretButtons(double dt) {
         double left = (gamepad1.dpad_left ? 1.0 : 0.0) - (gamepad1.dpad_right ? 1.0 : 0.0);
-        double stick = -gamepad2.right_stick_x;
-        if (Math.abs(stick) > STICK_DEADBAND) left += stick;
-        left = Range.clip(left, -1.0, 1.0);
 
-        if (gp1Y.pressed(gamepad1.y) | gp2Stick.pressed(gamepad2.right_stick_button)) {
+        if (gp1Y.pressed(gamepad1.y)) {
             turretManual = false;
             followedTagId = NO_TAG;
             goingAround = false;
@@ -1657,8 +1622,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
 
     /** The top line of the Driver Hub: READY, or what it is waiting for. */
     private String statusLine() {
-        String rpm = String.format("%.0f/%.0f RPM", actualRpm, targetRpm)
-                + (rpmTrim != 0.0 ? String.format(" (TRIM %+.0f, gamepad 2 X resets)", rpmTrim) : "");
+        String rpm = String.format("%.0f/%.0f RPM", actualRpm, targetRpm);
         String limelightDown = limelight.isLost() ? " | LIMELIGHT DOWN: " + limelight.shortStatus() : "";
         if (readyToShoot) {
             return ">> READY TO SHOOT  " + rpm + (limelight.isLost() || turretManual ? " (aim by eye)" : "") + limelightDown;
@@ -1676,10 +1640,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         // The one line to look at
         telemetry.addLine(statusLine());
         if (spinOffSec >= SPIN_CHECK_SEC) telemetry.addLine(spinCheckText());
-        telemetry.addData("Spin", "%s %.0f RPM (actual %.0f)%s%s", motorMode == MotorMode.STOPPED ? "OFF," : "target",
-                motorMode == MotorMode.STOPPED ? 0.0 : targetRpm, actualRpm,
-                presetRpm > 0.0 ? String.format(", PRESET %.0f", presetRpm) : ", auto",
-                rpmTrim != 0.0 ? String.format(", TRIM %+.0f", rpmTrim) : "");
+        telemetry.addData("Spin", "%s %.0f RPM (actual %.0f) | LT turns it %s", motorMode == MotorMode.STOPPED ? "OFF," : "target",
+                motorMode == MotorMode.STOPPED ? 0.0 : targetRpm, actualRpm, motorMode == MotorMode.STOPPED ? "on" : "off");
         telemetry.addData("Turret", "%s | %s", turretManual ? "MANUAL (Y = auto)" : "AUTO",
                 camServo == null ? "NO \"" + CAM_SERVO_NAME + "\" IN THE ROBOT CONFIGURATION" : turretText());
         telemetry.addData("Alliance", "%s | Odometry: %s", redAlliance ? "RED" : "BLUE", odometryText);
