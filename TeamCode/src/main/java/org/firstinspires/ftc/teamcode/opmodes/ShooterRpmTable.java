@@ -86,7 +86,7 @@ public final class ShooterRpmTable {
 
     /** The auto RPM rule, for the Driver Hub. */
     public static String autoRpmRuleText() {
-        return String.format(Locale.US, "%.0f RPM at %.0f cm, %+.0f RPM per cm farther",
+        return String.format(Locale.US, "%.0f RPM at %.0f cm floor distance, %+.0f RPM per cm farther",
                 AUTO_RPM_AT_REFERENCE, AUTO_RPM_REFERENCE_CM, AUTO_RPM_PER_CM);
     }
 

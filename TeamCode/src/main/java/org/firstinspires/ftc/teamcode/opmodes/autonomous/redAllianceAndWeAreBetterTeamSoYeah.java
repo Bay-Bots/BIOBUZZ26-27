@@ -43,7 +43,7 @@ import java.util.Locale;
  *   4.  It splines to the second spot (-53.7, -23), through (0, -39) under the center structure.
  *   5.  emptyFlower(): flippers DOWN, backs up a little, waits until the flippers are all the way
  *       down, drives forward into the flower on the -x wall at SLAM_POWER (0.8) for SLAM_TIME_SEC (1 s),
- *       and runs the intake for 5 seconds. Then the flippers go back UP.
+ *       and runs the intake for 5 seconds. The flippers stay DOWN.
  *   6.  getSecondSide(): the Limelight looks for up to 2 seconds. Any tag 30-33 = UP, otherwise DOWN.
  *   7-9. If UP: backs away from the flower, turns in place so the shooter faces that CELL (squared up
  *       to the flower it points about 13 degrees beside it: the shooter is fixed to the robot, only the
@@ -345,7 +345,7 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
      *   3. Stops and waits until the flippers are all the way down: FLIPPER_DOWN_SEC after step 1.
      *   4. Drives forward into the flower at SLAM_POWER for SLAM_TIME_SEC.
      *   5. Runs the intake for INTAKE_TIME_SEC (5 s).
-     *   6. Flips both flippers back UP.
+     *   6. Leaves the flippers DOWN (they don't go back up in the auto).
      * The turret keeps aiming the whole time.
      */
     private void emptyFlower() {
@@ -388,9 +388,8 @@ public class redAllianceAndWeAreBetterTeamSoYeah extends LinearOpMode {
         // 5) Run the intake
         runIntake(INTAKE_TIME_SEC);
 
-        // 6) Flippers back up. They have the side check (up to 2 s) and any shot to get there
-        //    before the robot drives on.
-        flippers.setFlip(Flip.UP);
+        // 6) The flippers STAY DOWN after the flower is emptied (they used to go back up here). They go
+        //    UP again at the next INIT (this auto's or the TeleOp's).
     }
 
     /**

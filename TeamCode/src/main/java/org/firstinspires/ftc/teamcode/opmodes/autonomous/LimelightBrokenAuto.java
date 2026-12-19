@@ -65,7 +65,7 @@ import java.util.Locale;
  *      at most), feeds for FEED_TIME_SEC. The robot already faces the HIVE there (within 1 degree).
  *   2. Drives to the second spot (-53.7, -23) through (0, -42), facing the HIVE the whole way.
  *   3. Turns square to the flower on the -x wall (heading -180, like the shooting auto), runs emptyFlower()
- *      (flippers down, back up, slam, intake 5 s, flippers up), backs away from the flower so its
+ *      (flippers down, back up, slam, intake 5 s; the flippers stay down), backs away from the flower so its
  *      corners clear it, then turns to face the HIVE again.
  *   4. Shoots again only if SHOOT_AT_SECOND_SPOT is true (it is false: see that setting).
  *   5. Drives to the third spot (-44, -56), facing the HIVE, and stays there facing it until the end.
@@ -368,7 +368,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
     /**
      * The same as the shooting autos' emptyFlower(), facing the flower (squared up before this):
      * flippers DOWN, back up BACK_UP_IN, wait for the flippers, slam forward at SLAM_POWER for
-     * SLAM_TIME_SEC, run the intake for INTAKE_TIME_SEC, flippers UP.
+     * SLAM_TIME_SEC, run the intake for INTAKE_TIME_SEC. The flippers stay DOWN.
      */
     private void emptyFlower() {
         if (!opModeIsActive()) return;
@@ -407,8 +407,8 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
             update();
         }
         setIntakePower(0.0);
-
-        flippers.setFlip(Flip.UP);
+        // The flippers STAY DOWN after the flower is emptied (they used to go back up here). They go UP
+        // again at the next INIT (this auto's or the TeleOp's).
     }
 
     /** Backs straight away from the flower TURN_CLEARANCE_IN (BACK_UP_MAX_SEC at most), then stops. */
