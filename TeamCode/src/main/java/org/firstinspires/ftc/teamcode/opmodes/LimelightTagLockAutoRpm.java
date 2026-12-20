@@ -50,10 +50,10 @@ import java.util.List;
  *   in the Robot Configuration, the program runs the same and the Driver Station says so.
  *
  * PART B - AUTO RPM FROM TAG DISTANCE for a goBILDA 6000 RPM (5203 Yellow Jacket, 1:1) motor
- *   When you press PLAY the motor spins at DEFAULT_RPM (3800) until the camera sees a tag.
+ *   When you press PLAY the motor spins at DEFAULT_RPM (3100) until the camera sees a tag.
  *   While a tag is in view, the Limelight measures the floor distance to the tag (from the
  *   spot under the tag's center to the spot under the Limelight lens), and the motor speed
- *   comes from ShooterRpmTable.autoRpmForFloorDistance(): 3800 RPM at 130 cm, 6 RPM more for
+ *   comes from ShooterRpmTable.autoRpmForFloorDistance(): 3100 RPM at 130 cm, 6 RPM more for
  *   every cm farther and 6 less for every cm closer.
  *   If the tag goes out of view, the motor holds the last speed it had. Speed is closed-loop
  *   (setVelocity), so it holds RPM under load.
@@ -357,7 +357,7 @@ public class LimelightTagLockAutoRpm extends LinearOpMode {
         measureDistance();
 
         // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
-        // distance and go back to DEFAULT_RPM (3800). A shorter dropout keeps the speed.
+        // distance and go back to DEFAULT_RPM (3100). A shorter dropout keeps the speed.
         if (limelight.isLost()) haveDistance = false;
 
         // Edge detection: only react on the moment A goes from released -> pressed

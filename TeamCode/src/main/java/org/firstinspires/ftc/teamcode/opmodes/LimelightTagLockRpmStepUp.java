@@ -47,15 +47,15 @@ import java.util.List;
  *   in the Robot Configuration, the program runs the same and the Driver Station says so.
  *
  * PART B - MOTOR RPM STEP UP (gamepad1) for a goBILDA 6000 RPM (5203 Yellow Jacket, 1:1) motor
- *   When you press PLAY the motor spins up to START_RPM (3800). Speed is closed-loop (setVelocity),
+ *   When you press PLAY the motor spins up to START_RPM (3100). Speed is closed-loop (setVelocity),
  *   so it holds RPM under load. One step per press; holding a button does not keep stepping.
  *     - A:               +100 RPM (caps at 6000 RPM)
  *     - B:               -100 RPM (bottoms out at 100 RPM; use Dpad down to fully stop)
  *     - Dpad down:       STOP (motor coasts down)
- *     - A while stopped: restart at START_RPM (3800)
+ *     - A while stopped: restart at START_RPM (3100)
  *   The Driver Station also shows the floor distance to the tag, measured the same way as in
  *   "Limelight Tag Lock + Auto RPM" (see ShooterRpmTable). It does not change the speed. To check
- *   the auto RPM rule (3800 RPM at 130 cm, +-6 RPM per cm, in ShooterRpmTable): at a few distances,
+ *   the auto RPM rule (3100 RPM at 130 cm, +-6 RPM per cm, in ShooterRpmTable): at a few distances,
  *   step the RPM until the shots land, then compare with the rule.
  *
  * PART C - INTAKE (gamepad1), two motors that always get the same power
@@ -196,7 +196,7 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     // goBILDA 6000 RPM Yellow Jacket: 28 encoder ticks per output shaft revolution (1:1 gearbox)
     private static final double TICKS_PER_REV = 28.0;
 
-    private static final double START_RPM = ShooterRpmTable.DEFAULT_RPM;   // 3800: shared by all the shooting programs
+    private static final double START_RPM = ShooterRpmTable.DEFAULT_RPM;   // 3100: shared by all the shooting programs
     private static final double STEP_RPM  = 100.0;
     private static final double MIN_RPM   = 100.0;  // lowest B can step down to while running
     private static final double MAX_RPM   = 6000.0;

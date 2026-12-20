@@ -167,7 +167,7 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
 
     /**
      * The spin motor ("spinMotor"), as Road Runner Actions. TagLockAndAutoRpm runs it like the TeleOp: its
-     * speed comes from the tag distance (3800 RPM until a tag has been measured).
+     * speed comes from the tag distance (3100 RPM until a tag has been measured).
      */
     public static class SpinMotor {
         private static final double MAX_WAIT_SEC = 2.0; // launch anyway after waiting this long

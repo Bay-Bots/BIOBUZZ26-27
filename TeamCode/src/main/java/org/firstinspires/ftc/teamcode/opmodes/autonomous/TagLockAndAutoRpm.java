@@ -41,8 +41,8 @@ import java.util.List;
  *   - No "Row check" on the Driver Hub. Use the TeleOp for that.
  *
  * The spin motor's speed is the auto RPM, the same as the TeleOp's: from the floor distance
- * (ShooterRpmTable.autoRpmForFloorDistance: 3800 RPM at 130 cm, 6 RPM more per cm farther and 6 less per
- * cm closer), and DEFAULT_RPM (3800) until the Limelight has measured a distance.
+ * (ShooterRpmTable.autoRpmForFloorDistance: 3100 RPM at 130 cm, 6 RPM more per cm farther and 6 less per
+ * cm closer), and DEFAULT_RPM (3100) until the Limelight has measured a distance.
  *
  * The Limelight starts at INIT (new TagLockAndAutoRpm) and never holds up INIT or START (see
  * LimelightLink). Call readCameraOnly() in the Init loop so it keeps an eye on the Limelight.
@@ -171,7 +171,7 @@ public class TagLockAndAutoRpm {
     private static final double AT_SPEED_TOLERANCE_RPM = 100.0;
 
     // The speed for a distance comes from ShooterRpmTable.autoRpmForFloorDistance() (the same as the
-    // TeleOp): 3800 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer.
+    // TeleOp): 3100 RPM at 130 cm, 6 RPM more per cm farther and 6 less per cm closer.
 
     private static final double DISTANCE_SMOOTHING = 0.3;
     private static final double MIN_VALID_DISTANCE_IN = 2.0;
@@ -451,7 +451,7 @@ public class TagLockAndAutoRpm {
         measureDistance();
 
         // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
-        // distance and go back to DEFAULT_RPM (3800). A shorter dropout keeps the speed.
+        // distance and go back to DEFAULT_RPM (3100). A shorter dropout keeps the speed.
         if (limelight.isLost()) haveDistance = false;
 
         if (motorMode != MotorMode.STOPPED) {

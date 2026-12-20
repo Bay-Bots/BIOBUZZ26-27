@@ -55,7 +55,7 @@ import java.util.List;
  * The camera turret needs no buttons: it finds the tags and aims at them by itself. If the Limelight
  *   sends nothing, it still searches (by odometry toward the alliance's HIVE when the auto's pose is
  *   known, else sweeping; see ODO_LOOK_SEC for the fallback to full sweeps) and the motor still spins
- *   at DEFAULT_RPM (3800).
+ *   at DEFAULT_RPM (3100).
  *
  * DRIVE - the drive from "OB TeleOp + Shooter (Velocity)", copied here unchanged: RobotStructure's
  *   motor setup and driveFromGamepad(), and the fast mode from that TeleOp's loop (held on B here,
@@ -81,8 +81,8 @@ import java.util.List;
  *   - The button: the motor does not spin until you press LT, and the next LT press stops it (a toggle).
  *   - The distance is measured to the middle of the tag's row, where the turret aims.
  *   While it spins, its speed comes from the floor distance (the auto RPM rule in ShooterRpmTable:
- *   3800 RPM at 130 cm of floor distance, 6 RPM more per cm farther and 6 less per cm closer). Until the camera has
- *   measured a distance (no Limelight, or no tag seen yet) it spins at DEFAULT_RPM (3800). When the
+ *   3100 RPM at 130 cm of floor distance, 6 RPM more per cm farther and 6 less per cm closer). Until the camera has
+ *   measured a distance (no Limelight, or no tag seen yet) it spins at DEFAULT_RPM (3100). When the
  *   tag is out of view, it keeps the speed for the last distance measured.
  *
  * INTAKE - two motors that always get the same power: RT runs them, RB runs them backwards.
@@ -167,7 +167,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // MANUAL starts only after the D-pad is held this long, so a bumped D-pad doesn't take over
     private static final double MANUAL_ENTER_SEC = 0.25;
 
-    // No RPM trim and no presets: the spin always follows the auto RPM rule (ShooterRpmTable: 3800 RPM at
+    // No RPM trim and no presets: the spin always follows the auto RPM rule (ShooterRpmTable: 3100 RPM at
     // 130 cm floor distance). A trim of up to +1000 is how it once ran at 4800.
 
     // "At speed": the actual RPM is this close to the target (the same as the auto)
@@ -371,7 +371,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // Limelight, or no tag seen yet). Shared by all the shooting programs: change it in ShooterRpmTable.
     private static final double DEFAULT_RPM = ShooterRpmTable.DEFAULT_RPM;
 
-    // The speed for a distance comes from ShooterRpmTable.autoRpmForFloorDistance(): 3800 RPM at
+    // The speed for a distance comes from ShooterRpmTable.autoRpmForFloorDistance(): 3100 RPM at
     // 130 cm floor distance, 6 RPM more per cm farther and 6 less per cm closer. Change it there (the autos use it too).
 
     // Smooths out jitter in the distance reading so the motor speed does not wobble.
@@ -883,7 +883,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =====================================================================================
     // PART B - AUTO RPM FROM TAG DISTANCE
     // LT turns the motor on, the next LT press turns it off. While it runs, the speed comes from the floor
-    // distance (ShooterRpmTable.autoRpmForFloorDistance: 3800 RPM at 130 cm floor distance, +-6 RPM per cm).
+    // distance (ShooterRpmTable.autoRpmForFloorDistance: 3100 RPM at 130 cm floor distance, +-6 RPM per cm).
     // =====================================================================================
     private void updateMotor() {
         // Measure the distance every loop (even while stopped) so the Driver Station shows it,
@@ -891,7 +891,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         measureDistance();
 
         // No Limelight data for LimelightLink.LOST_SEC (2 s): it isn't connected, so forget the last
-        // distance and go back to DEFAULT_RPM (3800). A shorter dropout keeps the speed.
+        // distance and go back to DEFAULT_RPM (3100). A shorter dropout keeps the speed.
         if (limelight.isLost()) haveDistance = false;
 
         // LT toggles: each new press turns the motor spin on, or off again (it coasts down).
