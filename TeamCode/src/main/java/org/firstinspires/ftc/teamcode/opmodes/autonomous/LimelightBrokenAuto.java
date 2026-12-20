@@ -211,6 +211,7 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
     private Vector2d spinCell = null;         // the CELL the spin motor's speed is set for
     private double targetRpm = 0.0;
     private double lastSentRpm = -1.0;
+    private final ShooterRpmTable.SpinRamp spinRamp = new ShooterRpmTable.SpinRamp();
     private String step = "";
     private final ElapsedTime autoTimer = new ElapsedTime();   // reset at START: AUTO's 30 s
 
@@ -605,12 +606,15 @@ public abstract class LimelightBrokenAuto extends LinearOpMode {
             targetRpm = 0.0;
             if (lastSentRpm != 0.0) spinMotor.setPower(0.0);   // coast, like TagLockAndAutoRpm
             lastSentRpm = 0.0;
+            spinRamp.stop();
             return;
         }
         targetRpm = rpmForCell(spinCell);
-        if (Math.abs(targetRpm - lastSentRpm) > 5.0) {           // only send a real change
-            spinMotor.setVelocity(targetRpm * SPIN_TICKS_PER_REV / 60.0);
-            lastSentRpm = targetRpm;
+        // Rises gradually to the target (ShooterRpmTable.SPIN_RAMP_RPM_PER_SEC), so it doesn't overshoot
+        double sendRpm = spinRamp.next(targetRpm, spinMotor.getVelocity() * 60.0 / SPIN_TICKS_PER_REV);
+        if (Math.abs(sendRpm - lastSentRpm) > 5.0) {             // only send a real change
+            spinMotor.setVelocity(sendRpm * SPIN_TICKS_PER_REV / 60.0);
+            lastSentRpm = sendRpm;
         }
     }
 

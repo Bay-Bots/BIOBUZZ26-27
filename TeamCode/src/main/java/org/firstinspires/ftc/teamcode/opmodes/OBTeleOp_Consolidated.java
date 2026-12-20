@@ -453,6 +453,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private double servoSent = Double.NaN;            // the position last sent to camServo
     private double spinSentTps = Double.NaN;          // the velocity last sent to the spin motor (NaN: stopped)
     private double spinSentSec = -1.0;
+    private final ShooterRpmTable.SpinRamp spinRamp = new ShooterRpmTable.SpinRamp();
 
     private final ElapsedTime loopTimer = new ElapsedTime();
     private final ElapsedTime sinceTagSeen = new ElapsedTime();
@@ -923,9 +924,11 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
                 spinSentTps = Double.NaN;   // the next start sends its speed at once
                 spinSentSec = getRuntime();
             }
+            spinRamp.stop();
         } else {
-            // Only when the speed changes (or every 0.5 s): one less hub command on most loops
-            double tps = rpmToTicksPerSec(targetRpm);
+            // Only when the speed changes (or every 0.5 s): one less hub command on most loops. The speed
+            // rises gradually to the target (ShooterRpmTable.SPIN_RAMP_RPM_PER_SEC), so it doesn't overshoot.
+            double tps = rpmToTicksPerSec(spinRamp.next(targetRpm, actualRpm));
             if (Double.isNaN(spinSentTps) || Math.abs(tps - spinSentTps) >= 1.0 || getRuntime() - spinSentSec > 0.5) {
                 motor.setVelocity(tps);
                 spinSentTps = tps;

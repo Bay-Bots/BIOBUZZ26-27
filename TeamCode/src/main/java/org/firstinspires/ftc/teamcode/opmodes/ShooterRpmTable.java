@@ -109,6 +109,42 @@ public final class ShooterRpmTable {
      */
     public static final PIDFCoefficients SPIN_PIDF = new PIDFCoefficients(1.17, 0.117, 0.0, 11.7);
 
+    /**
+     * Spin-up ramp: the speed SENT to the spin motor rises at most this fast (RPM per second), starting
+     * from the flywheel's actual speed, instead of jumping straight to the target. Sent all at once, the
+     * hub's speed control sees a big gap for over a second, its I term builds up the whole time, and the
+     * flywheel shot past the target (4200 RPM for a 3800 target) and took a while to come back down.
+     * Ramped, the gap stays small, so it settles on the target. 3500 reaches 3800 RPM in about 1.1 s.
+     * Still overshooting: lower it (3000). Spin-up feels slow and doesn't overshoot: raise it (4500).
+     * Going down (a lower target) is sent at once.
+     */
+    public static final double SPIN_RAMP_RPM_PER_SEC = 3500.0;
+
+    /** One per spin motor: the speed to send this loop (see SPIN_RAMP_RPM_PER_SEC). */
+    public static final class SpinRamp {
+        private double sentRpm = Double.NaN;   // NaN: the motor is off (coasting)
+        private long lastNs = 0;
+
+        /** The speed to send now for this target, given the flywheel's actual speed. */
+        public double next(double targetRpm, double actualRpm) {
+            long now = System.nanoTime();
+            if (Double.isNaN(sentRpm)) {
+                sentRpm = Math.max(0.0, actualRpm);   // start from where the flywheel is (it may still be coasting)
+            } else {
+                double dt = Math.min((now - lastNs) / 1e9, 0.1);   // a long loop doesn't jump ahead
+                sentRpm += SPIN_RAMP_RPM_PER_SEC * dt;
+            }
+            lastNs = now;
+            sentRpm = Math.min(sentRpm, targetRpm);
+            return sentRpm;
+        }
+
+        /** Call when the motor is turned off, so the next start ramps from the actual speed. */
+        public void stop() {
+            sentRpm = Double.NaN;
+        }
+    }
+
     /** Sets SPIN_PIDF on a spin motor (call after setMode(RUN_USING_ENCODER)), if USE_SPIN_PIDF. */
     public static void applySpinPidf(DcMotorEx motor) {
         if (!USE_SPIN_PIDF || motor == null) return;
