@@ -18,7 +18,7 @@ import java.util.Locale;
  * It uses OB TeleOp Consolidated's own names and directions (INTAKE_LEFT_DIRECTION,
  * INTAKE_RIGHT_DIRECTION, MOTOR_DIRECTION, read from that file), so what you see here is what the
  * TeleOp does. If a motor turns the wrong way here, flip its direction in OBTeleOp_Consolidated.java
- * (and the intake ones in the autos too).
+ * (the intake ones there are used by every auto too).
  *
  * PUT THE ROBOT ON A STAND (wheels off the floor) and keep hands away from the rollers and the flywheel.
  *
@@ -177,7 +177,7 @@ public class IntakeShooterMotorTest extends LinearOpMode {
     private void addControls() {
         telemetry.addLine("A intakeLeft | B intakeRight | Y both | RB + A/B/Y = backwards");
         telemetry.addLine("X spin ON/OFF | D-pad up/down RPM | D-pad left/right intake power");
-        telemetry.addLine("Wrong way? Flip it in OBTeleOp_Consolidated.java (intake: autos too).");
+        telemetry.addLine("Wrong way? Flip it in OBTeleOp_Consolidated.java (autos use it too).");
     }
 
     private static double round1(double v) {

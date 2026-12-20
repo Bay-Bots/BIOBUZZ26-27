@@ -215,15 +215,17 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private static final double INTAKE_POWER         = 1.0;
     private static final double INTAKE_REVERSE_POWER = 1.0;
 
-    // Which way each intake motor turns. Dec 20: both were turning the wrong way (FORWARD / REVERSE),
-    // so both were flipped. Now they match the autos (left REVERSE, right FORWARD).
+    // Which way each intake motor turns. THE ONE PLACE TO SET THEM: every auto, Intake + Shooter Motor
+    // Test and Limelight Tag Lock + RPM Step Up read these two, so they all spin the intake the same
+    // way as this TeleOp.
+    // Dec 20: the right one turned the wrong way as REVERSE, and in LimelightBrokenAuto the left one
+    // turned the wrong way as REVERSE, so both are FORWARD.
     // To check them, run "Intake + Shooter Motor Test" with the robot on a stand: A runs intakeLeft,
-    // B runs intakeRight, each on its own. That test uses these same settings, so flip the one that
-    // turns the wrong way HERE (and in the autos). If the two motors turn the same roller (geared or
-    // chained together) and one is set the wrong way, they fight each other and the intake hums
-    // without turning: let go right away and flip one of them.
-    static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.REVERSE;
-    static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.FORWARD;
+    // B runs intakeRight, each on its own. Flip the one that turns the wrong way HERE. If the two
+    // motors turn the same roller (geared or chained together) and one is set the wrong way, they
+    // fight each other and the intake hums without turning: let go right away and flip one of them.
+    public static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.FORWARD;
+    public static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.FORWARD;
 
     // =========================
     // PART A: AprilTag

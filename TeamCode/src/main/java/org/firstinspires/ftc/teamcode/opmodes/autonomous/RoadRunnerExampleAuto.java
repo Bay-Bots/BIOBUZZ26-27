@@ -21,6 +21,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.MecanumDrive;
+import org.firstinspires.ftc.teamcode.opmodes.OBTeleOp_Consolidated;
 
 /**
  * Example Road Runner autonomous: a template for our real autos.
@@ -233,10 +234,9 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
         public Intake(HardwareMap hardwareMap) {
             left = hardwareMap.get(DcMotorEx.class, "intakeLeft");
             right = hardwareMap.get(DcMotorEx.class, "intakeRight");
-            // INTAKE_LEFT_DIRECTION and INTAKE_RIGHT_DIRECTION in the TeleOp. If you flip one there,
-            // flip it here too.
-            left.setDirection(DcMotorSimple.Direction.FORWARD);
-            right.setDirection(DcMotorSimple.Direction.REVERSE);
+            // The TeleOp's directions, read from it, so this spins the intake the same way.
+            left.setDirection(OBTeleOp_Consolidated.INTAKE_LEFT_DIRECTION);
+            right.setDirection(OBTeleOp_Consolidated.INTAKE_RIGHT_DIRECTION);
             // BRAKE so the rollers stop right away.
             left.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             right.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);

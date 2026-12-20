@@ -18,6 +18,7 @@ import org.firstinspires.ftc.teamcode.MecanumDrive;
 import org.firstinspires.ftc.teamcode.PinpointLocalizer;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers.Flip;
+import org.firstinspires.ftc.teamcode.opmodes.OBTeleOp_Consolidated;
 import org.firstinspires.ftc.teamcode.opmodes.PoseStorage;
 import org.firstinspires.ftc.teamcode.opmodes.autonomous.PenaltyFarmPlanner.Pose;
 
@@ -64,10 +65,12 @@ public abstract class CrossWaitShootParkAuto extends LinearOpMode {
     private static final double FEED_TIME_SEC = 3.0;
     // It always leaves for PARK by this many seconds after START (the drive there takes about 3 s)
     private static final double LEAVE_FOR_PARK_BY_SEC = 26.0;
-    // The intake: the same power and directions as the shooting autos
+    // The intake: the same power as the shooting autos.
+    // Which way each intake motor turns: read from OB TeleOp Consolidated, so the auto always spins the
+    // intake the same way as the TeleOp. To flip a motor, change it THERE (it changes every program).
     private static final double INTAKE_POWER = 1.0;
-    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION = DcMotorSimple.Direction.REVERSE;
-    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.FORWARD;
+    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = OBTeleOp_Consolidated.INTAKE_LEFT_DIRECTION;
+    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = OBTeleOp_Consolidated.INTAKE_RIGHT_DIRECTION;
     // During Init, the Driver Hub warns if the robot moved more than this since INIT
     private static final double MAX_INIT_MOVE_IN = 1.0;
     private static final double MAX_INIT_TURN_DEG = 2.0;

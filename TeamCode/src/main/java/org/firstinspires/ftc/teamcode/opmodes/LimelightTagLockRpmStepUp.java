@@ -226,13 +226,10 @@ public class LimelightTagLockRpmStepUp extends LinearOpMode {
     private static final double INTAKE_POWER         = 1.0;
     private static final double INTAKE_REVERSE_POWER = 1.0;
 
-    // Which way each intake motor turns. CHECK THESE BEFORE THE FIRST RUN, with the robot on a
-    // stand: hold RT and watch both motors. Flip the one that turns the wrong way. If RT pushes
-    // game pieces out instead of pulling them in, flip both. If the two motors turn the same
-    // roller (geared or chained together) and one is set the wrong way, they fight each other and
-    // the intake hums without turning: let go of RT right away and flip one of them.
-    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.FORWARD;
-    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.REVERSE;
+    // Which way each intake motor turns: read from OB TeleOp Consolidated, so this spins the intake the
+    // same way as the TeleOp. To flip a motor, change it THERE (it changes every program).
+    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = OBTeleOp_Consolidated.INTAKE_LEFT_DIRECTION;
+    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = OBTeleOp_Consolidated.INTAKE_RIGHT_DIRECTION;
 
     // =========================
     // Hardware
