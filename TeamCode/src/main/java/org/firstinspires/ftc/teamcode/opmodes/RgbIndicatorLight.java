@@ -5,7 +5,7 @@ package org.firstinspires.ftc.teamcode.opmodes;
  * Colors for the goBILDA RGB Indicator Light (PWM controlled).
  *
  * The light plugs into a servo port and is set up in the Robot Configuration as a Servo. The
- * servo position sent to it picks the color: 0.0 is off, 0.277 to 0.722 runs through the
+ * servo position sent to it picks the color: 0.0 is off, about 0.28 to 0.722 runs through the
  * spectrum from red to violet, and 1.0 is white. These are goBILDA's positions for the SDK's
  * default servo range (600-2400 us). Positions in between the ones below blend the colors.
  *
@@ -14,7 +14,10 @@ package org.firstinspires.ftc.teamcode.opmodes;
 public final class RgbIndicatorLight {
 
     public static final double OFF    = 0.0;
-    public static final double RED    = 0.277;
+    // Red is the first color of the spectrum: right below it the light is OFF. goBILDA's 0.277 sat on that
+    // edge, and on our light red showed as off (B for RED alliance in TeleOp Init turned the light off). 0.290
+    // is a little into the red, still red. If red still doesn't show, try 0.300.
+    public static final double RED    = 0.290;
     public static final double ORANGE = 0.333;
     public static final double YELLOW = 0.388;
     public static final double SAGE   = 0.444;
