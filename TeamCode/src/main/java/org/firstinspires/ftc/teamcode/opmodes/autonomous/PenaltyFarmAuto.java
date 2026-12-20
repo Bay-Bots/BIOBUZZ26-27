@@ -8,6 +8,10 @@ import com.acmerobotics.roadrunner.PoseVelocity2d;
 import com.acmerobotics.roadrunner.TranslationalVelConstraint;
 import com.acmerobotics.roadrunner.Vector2d;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.GoBildaPinpointDriver;
@@ -16,6 +20,8 @@ import org.firstinspires.ftc.teamcode.PinpointLocalizer;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers.Flip;
 import org.firstinspires.ftc.teamcode.opmodes.PoseStorage;
+import org.firstinspires.ftc.teamcode.opmodes.RgbIndicatorLight;
+import org.firstinspires.ftc.teamcode.opmodes.ShooterRpmTable;
 import org.firstinspires.ftc.teamcode.opmodes.autonomous.PenaltyFarmPlanner.Move;
 import org.firstinspires.ftc.teamcode.opmodes.autonomous.PenaltyFarmPlanner.Pose;
 
@@ -39,7 +45,11 @@ import java.util.Random;
  *      PARK_DONE_BY_SEC (29 s). When there isn't, it drives to PARK around the HIVE, the same way as
  *      the park autos: one corner (one wheel) in our LOADING ZONE, so the partner has room.
  *      Red PARK (-21, -57) heading 0, blue PARK (21, 57) heading 180.
- *   No shooting, intake or Limelight. The flippers go UP at INIT, like the other autos.
+ *   From START until it is parked: the spin motor runs at SPIN_RPM (6000, full speed) and the intake
+ *   runs, so it shoots whatever it picks up, and the RGB light flashes through every color
+ *   (LIGHT_STEP_SEC each). All three stop once it is parked. Each is skipped if it isn't in the Robot
+ *   Configuration ("spinMotor", "intakeLeft" + "intakeRight", "rgbLight"). No Limelight.
+ *   The flippers go UP at INIT, like the other autos.
  *
  * PLACING THE ROBOT: exactly like the other autos of the same color. Red: center at (62.3, -11.6), facing
  * +x, motorFront end (the BACK in TeleOp) against the +x wall. Blue: center at (-62.3, 11.6), facing -x,
@@ -63,6 +73,25 @@ public abstract class PenaltyFarmAuto extends LinearOpMode {
     private static final double MAX_INIT_MOVE_IN = 1.0;
     private static final double MAX_INIT_TURN_DEG = 2.0;
 
+    // While it roams and parks: the spin motor's speed (6000 = the goBILDA motor's full speed), the
+    // intake's power (it feeds everything it picks up into the shooter), and how long each light color shows.
+    private static final double SPIN_RPM = 6000.0;
+    private static final double SPIN_TICKS_PER_REV = 28.0;
+    private static final double INTAKE_POWER = 1.0;
+    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION = DcMotorSimple.Direction.REVERSE;
+    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.FORWARD;
+    private static final double LIGHT_STEP_SEC = 0.15;
+    private static final double[] LIGHT_COLORS = {
+            RgbIndicatorLight.RED, RgbIndicatorLight.ORANGE, RgbIndicatorLight.YELLOW, RgbIndicatorLight.SAGE,
+            RgbIndicatorLight.GREEN, RgbIndicatorLight.AZURE, RgbIndicatorLight.BLUE, RgbIndicatorLight.INDIGO,
+            RgbIndicatorLight.VIOLET, RgbIndicatorLight.WHITE};
+
+    private DcMotorEx spinMotor, intakeLeft, intakeRight;   // null if not in the Robot Configuration
+    private Servo light;                                    // null if not in the Robot Configuration
+    private final ShooterRpmTable.SpinRamp spinRamp = new ShooterRpmTable.SpinRamp();
+    private boolean showOn = false;                         // spin + intake + light running
+    private int lightIndex = -1;
+
     private boolean red;
     private Pose2d startPose;
     private MecanumDrive drive;
@@ -83,6 +112,7 @@ public abstract class PenaltyFarmAuto extends LinearOpMode {
         drive = new MecanumDrive(hardwareMap, startPose);
         Flippers flippers = new Flippers(hardwareMap);   // skipped if not in the Robot Configuration
         flippers.setFlip(Flip.UP);
+        setUpShow();
 
         while (opModeInInit()) {
             drive.updatePoseEstimate();
@@ -97,6 +127,7 @@ public abstract class PenaltyFarmAuto extends LinearOpMode {
         }
         if (isStopRequested()) return;
         autoTimer.reset();
+        showOn = true;   // spin, intake and light from START until parked
 
         // 1) Wait for the partner
         step = "Waiting (START_DELAY_SEC)";
@@ -146,8 +177,10 @@ public abstract class PenaltyFarmAuto extends LinearOpMode {
             }
         }
 
-        // Done: stay still until the end of AUTO
+        // Done: stay still until the end of AUTO, with the spin motor, intake and light off
         drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0.0, 0.0), 0.0));
+        showOn = false;
+        updateShow();
         step = planner.atPark(pose(drive.localizer.getPose())) ? "Parked" : "Stopped (couldn't reach PARK)";
         while (opModeIsActive()) update();
         PoseStorage.save(drive.localizer.getPose(), red);
@@ -176,6 +209,7 @@ public abstract class PenaltyFarmAuto extends LinearOpMode {
         while (opModeIsActive() && timer.seconds() < 2 * estimatedSec + 1.0) {
             if (!action.run(new TelemetryPacket())) break;   // reads the Pinpoint and drives
             PoseStorage.save(drive.localizer.getPose(), red);
+            updateShow();
             showStatus();
         }
         drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0.0, 0.0), 0.0));
@@ -186,8 +220,55 @@ public abstract class PenaltyFarmAuto extends LinearOpMode {
         drive.updatePoseEstimate();
         Pose2d p = drive.localizer.getPose();
         PoseStorage.save(p, red);
+        updateShow();
         showStatus();
         return p;
+    }
+
+    /** Finds and sets up the spin motor, intake and light (each optional), all off. */
+    private void setUpShow() {
+        spinMotor = hardwareMap.tryGet(DcMotorEx.class, "spinMotor");
+        if (spinMotor != null) {
+            spinMotor.setDirection(DcMotorSimple.Direction.FORWARD);   // the same as the shooting autos
+            spinMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            ShooterRpmTable.applySpinPidf(spinMotor);
+            spinMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+            spinMotor.setPower(0.0);
+        }
+        intakeLeft = hardwareMap.tryGet(DcMotorEx.class, "intakeLeft");
+        intakeRight = hardwareMap.tryGet(DcMotorEx.class, "intakeRight");
+        for (DcMotorEx m : new DcMotorEx[]{intakeLeft, intakeRight}) {
+            if (m == null) continue;
+            m.setDirection(m == intakeLeft ? INTAKE_LEFT_DIRECTION : INTAKE_RIGHT_DIRECTION);
+            m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            m.setPower(0.0);
+        }
+        light = hardwareMap.tryGet(Servo.class, "rgbLight");
+        if (light != null) light.setPosition(RgbIndicatorLight.OFF);
+    }
+
+    /** Every loop: spin motor at SPIN_RPM, intake on, light stepping through the colors; or all off. */
+    private void updateShow() {
+        if (showOn) {
+            if (spinMotor != null) {
+                double actualRpm = spinMotor.getVelocity() * 60.0 / SPIN_TICKS_PER_REV;
+                spinMotor.setVelocity(spinRamp.next(SPIN_RPM, actualRpm) * SPIN_TICKS_PER_REV / 60.0);
+            }
+            if (intakeLeft != null) intakeLeft.setPower(INTAKE_POWER);
+            if (intakeRight != null) intakeRight.setPower(INTAKE_POWER);
+            int index = (int) (autoTimer.seconds() / LIGHT_STEP_SEC) % LIGHT_COLORS.length;
+            if (light != null && index != lightIndex) light.setPosition(LIGHT_COLORS[index]);
+            lightIndex = index;
+        } else if (lightIndex != -1) {   // just turned off: once
+            // Output off so the flywheel coasts down (setPower(0) here would ask for 0 RPM and brake it hard)
+            if (spinMotor != null) spinMotor.setMotorDisable();
+            spinRamp.stop();
+            if (intakeLeft != null) intakeLeft.setPower(0.0);
+            if (intakeRight != null) intakeRight.setPower(0.0);
+            if (light != null) light.setPosition(RgbIndicatorLight.OFF);
+            lightIndex = -1;
+        }
     }
 
     private static Pose pose(Pose2d p) {
