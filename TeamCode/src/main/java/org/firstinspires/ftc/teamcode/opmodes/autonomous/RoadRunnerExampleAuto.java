@@ -39,7 +39,7 @@ import org.firstinspires.ftc.teamcode.MecanumDrive;
  * locked on. The spin motor takes its speed from the tag distance, like the TeleOp. Like the TeleOp, the
  * turret goes to 0.32 at INIT and starts moving at START.
  *
- * Launching works like the TeleOp: start the spin motor (LT), wait until it's up to speed and the turret
+ * Launching works like the TeleOp: start the spin motor (D-pad down), wait until it's up to speed and the turret
  * is locked on (green light), then run the intake (hold RT) to feed the game pieces into it.
  *
  * What it does (start-relative, so it needs about 5 ft of open floor in front of the robot and 4 ft to
@@ -78,7 +78,7 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
         // instant START is pressed.
         // ============================== PATH START ==============================
         Action path = drive.actionBuilder(START_POSE)
-                // 1) Start the spin motor (LT in the TeleOp) and, at the same time, drive forward 24" to the
+                // 1) Start the spin motor (D-pad down in the TeleOp) and, at the same time, drive forward 24" to the
                 //    launch spot. afterTime(0, X) = "start X now and keep going" (X runs while driving).
                 //    Its speed comes from the tag distance, like the TeleOp.
                 .afterTime(0, spin.start())
@@ -178,7 +178,7 @@ public class RoadRunnerExampleAuto extends LinearOpMode {
             this.aim = aim;
         }
 
-        /** Starts the motor (like LT) and finishes right away. It keeps spinning while the robot drives. */
+        /** Starts the motor (like D-pad down) and finishes right away. It keeps spinning while the robot drives. */
         public Action start() {
             return new InstantAction(aim::spinOn);
         }

@@ -8,7 +8,7 @@
 
 It starts on the alliance of the last auto. Until Play the light shows the alliance (red / blue). If an auto ran in the last 5 minutes, the odometry starts where the auto ended (the Driver Hub "Odometry" line says so).
 
-## Gamepad 1 - the only gamepad (gamepad 2 does nothing; D-pad up/down does nothing)
+## Gamepad 1 - the only gamepad (gamepad 2 does nothing; D-pad up does nothing)
 | Control | Does |
 |---|---|
 | Left stick | drive / strafe |
@@ -16,13 +16,14 @@ It starts on the alliance of the last auto. Until Play the light shows the allia
 | B (hold) | fast mode |
 | X | flippers up / down (to the positions saved with Flipper Position Setup) |
 | RT (hold) | intakeLeft in (only intakeLeft) |
-| RB (hold) | both intake motors out (wins over RT and the spin) |
-| LT (press) | spin motor ON + intakeRight runs with it; press again: both OFF (the spin coasts down, no hard brake) |
+| LT (press) | intakeRight ON; press again: OFF (the intake only, not the spin motor) |
+| RB (hold) | both intake motors out (wins over RT and LT) |
+| D-pad down (press) | spin motor ON; press again: OFF (it coasts down, no hard brake) |
 | D-pad left / right (hold) | turn the turret by hand (turret MANUAL, light violet) |
 | Y | turret back to AUTO (Limelight lock) |
 
 ## Reading the robot
-- **Top line of the Driver Hub**: `READY TO SHOOT` or what it waits for (`SPIN OFF: press LT`, `WAIT: spinning up`, `WAIT: turret aligning/searching`). `LIMELIGHT DOWN` is added when the Limelight sends nothing.
+- **Top line of the Driver Hub**: `READY TO SHOOT` or what it waits for (`SPIN OFF: press D-pad down`, `WAIT: spinning up`, `WAIT: turret aligning/searching`). `LIMELIGHT DOWN` is added when the Limelight sends nothing.
 - **READY TO SHOOT** = spin motor within 100 RPM of its target and the turret locked, for 0.3 s in a row (if the Limelight is down or the turret is manual, only the speed counts: aim by eye). Once ready, it stays ready until the speed is off by more than 200 RPM. Gamepad 1 rumbles twice; the light turns steady green.
 - **Light** (never flashes; it changes only after a new color has held for 0.3 s): green = READY TO SHOOT, yellow = aiming (aligning, or locked while the spin motor isn't at speed), red = searching, violet = turret by hand, off = no Limelight data for 2 s. Before Play: red / blue = the alliance picked.
 - **Spin speed (auto RPM)**: 3800 RPM at 130 cm floor distance (along the floor, from under the Limelight lens to the spot on the floor right under the middle of the tag row), 6 RPM less for every whole cm closer and 6 more for every cm farther (`ShooterRpmTable`). Check the `Floor distance` line against a tape measure: if it reads long, the RPM comes out too high (fix the tag size in the Limelight's AprilTag pipeline). `!! SPIN TOO FAST` / `TOO SLOW` on the top line means the actual speed stayed 250 RPM off the target for 3 s: check `spinMotor`'s motor type in the Robot Configuration, and `SPIN_PIDF` in `ShooterRpmTable` (`USE_SPIN_PIDF = false` goes back to the hub's defaults).
