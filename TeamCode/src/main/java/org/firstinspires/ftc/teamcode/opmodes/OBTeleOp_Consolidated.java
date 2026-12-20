@@ -86,8 +86,8 @@ import java.util.List;
  *   tag is out of view, it keeps the speed for the last distance measured.
  *
  * INTAKE - two motors, run separately:
- *   - intakeRight runs ONLY while RT is held.
- *   - intakeLeft runs whenever the motor spin is on (LT toggles it), and stops when the spin stops.
+ *   - intakeLeft runs ONLY while RT is held.
+ *   - intakeRight runs whenever the motor spin is on (LT toggles it), and stops when the spin stops.
  *   - RB runs BOTH backwards while held (clears a stuck ball), over RT and the spin.
  *
  * FLIPPERS (X) - each press of X flips both flippers: UP -> DOWN, then DOWN -> UP. That's all X does:
@@ -138,8 +138,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private static final double TRIGGER_RELEASED = 0.2;
 
     private static final String[] CONTROLS_TEXT = {
-            "GP1: sticks drive | B hold fast | X flippers | RT intakeRight | RB intake out",
-            "GP1: LT spin + intakeLeft ON/OFF (toggle) | Dpad left/right turret by hand | Y turret auto",
+            "GP1: sticks drive | B hold fast | X flippers | RT intakeLeft | RB intake out",
+            "GP1: LT spin + intakeRight ON/OFF (toggle) | Dpad left/right turret by hand | Y turret auto",
     };
 
     // =========================
@@ -664,7 +664,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             updateReady(dt);
             updateLight();
 
-            // INTAKE (RT runs intakeRight, the spin runs intakeLeft, RB runs both backwards)
+            // INTAKE (RT runs intakeLeft, the spin runs intakeRight, RB runs both backwards)
             updateIntake();
 
             if (getRuntime() - lastTelemetrySec >= TELEMETRY_PERIOD_SEC) {
@@ -844,7 +844,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     }
 
     // =====================================================================================
-    // INTAKE - intakeRight runs only while RT is held. intakeLeft runs whenever the motor spin is on
+    // INTAKE - intakeLeft runs only while RT is held. intakeRight runs whenever the motor spin is on
     // (LT toggles it), so it feeds while the shooter spins. RB runs both backwards and wins over
     // everything, so a stuck game piece can be pushed back out without letting go of RT or LT.
     // =====================================================================================
@@ -853,8 +853,8 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
             setIntakePowers(-INTAKE_REVERSE_POWER, -INTAKE_REVERSE_POWER);
             return;
         }
-        double left = (motorMode != MotorMode.STOPPED) ? INTAKE_POWER : 0.0;   // with the spin
-        double right = intakeInHeld() ? INTAKE_POWER : 0.0;                    // RT only
+        double left = intakeInHeld() ? INTAKE_POWER : 0.0;                     // RT only
+        double right = (motorMode != MotorMode.STOPPED) ? INTAKE_POWER : 0.0;  // with the spin
         setIntakePowers(left, right);
     }
 
@@ -1670,7 +1670,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
         boolean braking = wheelPower[0] == 0 && wheelPower[1] == 0 && wheelPower[2] == 0 && wheelPower[3] == 0;
         telemetry.addData("Wheel power", "FL %.2f FR %.2f BL %.2f BR %.2f%s", wheelPower[0], wheelPower[1],
                 wheelPower[2], wheelPower[3], braking ? " (0 sent: braking)" : "");
-        telemetry.addData("Intake", "left %s (with spin) | right %s (RT)", intakeText(intakeLeftPower),
+        telemetry.addData("Intake", "left %s (RT) | right %s (with spin)", intakeText(intakeLeftPower),
                 intakeText(intakeRightPower));
         telemetry.addData("Flippers", flipperText());
 

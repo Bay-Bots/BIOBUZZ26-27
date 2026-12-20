@@ -15,9 +15,9 @@ It starts on the alliance of the last auto. Until Play the light shows the allia
 | Right stick | turn |
 | B (hold) | fast mode |
 | X | flippers up / down (to the positions saved with Flipper Position Setup) |
-| RT (hold) | intakeRight in (only intakeRight) |
+| RT (hold) | intakeLeft in (only intakeLeft) |
 | RB (hold) | both intake motors out (wins over RT and the spin) |
-| LT (press) | spin motor ON + intakeLeft runs with it; press again: both OFF (the spin coasts down, no hard brake) |
+| LT (press) | spin motor ON + intakeRight runs with it; press again: both OFF (the spin coasts down, no hard brake) |
 | D-pad left / right (hold) | turn the turret by hand (turret MANUAL, light violet) |
 | Y | turret back to AUTO (Limelight lock) |
 
