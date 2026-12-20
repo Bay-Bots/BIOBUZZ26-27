@@ -122,10 +122,10 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // =========================
     private static final String LIMELIGHT_NAME    = "limelight";
     private static final String CAM_SERVO_NAME    = "camServo";
-    private static final String MOTOR_NAME        = "spinMotor";
+    static final String MOTOR_NAME        = "spinMotor";
     private static final String LIGHT_NAME        = "rgbLight";
-    private static final String INTAKE_LEFT_NAME  = "intakeLeft";
-    private static final String INTAKE_RIGHT_NAME = "intakeRight";
+    static final String INTAKE_LEFT_NAME  = "intakeLeft";
+    static final String INTAKE_RIGHT_NAME = "intakeRight";
 
     // =========================
     // Buttons (all of them except the sticks are read in intakeInHeld() and the methods after
@@ -212,13 +212,15 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private static final double INTAKE_POWER         = 1.0;
     private static final double INTAKE_REVERSE_POWER = 1.0;
 
-    // Which way each intake motor turns. CHECK THESE BEFORE THE FIRST RUN, with the robot on a
-    // stand: hold RT and watch both motors. Flip the one that turns the wrong way. If RT pushes
-    // game pieces out instead of pulling them in, flip both. If the two motors turn the same
-    // roller (geared or chained together) and one is set the wrong way, they fight each other and
-    // the intake hums without turning: let go of RT right away and flip one of them.
-    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.FORWARD;
-    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.REVERSE;
+    // Which way each intake motor turns. Dec 20: both were turning the wrong way (FORWARD / REVERSE),
+    // so both were flipped. Now they match the autos (left REVERSE, right FORWARD).
+    // To check them, run "Intake + Shooter Motor Test" with the robot on a stand: A runs intakeLeft,
+    // B runs intakeRight, each on its own. That test uses these same settings, so flip the one that
+    // turns the wrong way HERE (and in the autos). If the two motors turn the same roller (geared or
+    // chained together) and one is set the wrong way, they fight each other and the intake hums
+    // without turning: let go right away and flip one of them.
+    static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.REVERSE;
+    static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.FORWARD;
 
     // =========================
     // PART A: AprilTag
@@ -366,9 +368,9 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     // PART B: Motor
     // =========================
     // goBILDA 6000 RPM Yellow Jacket: 28 encoder ticks per output shaft revolution (1:1 gearbox)
-    private static final double TICKS_PER_REV = 28.0;
+    static final double TICKS_PER_REV = 28.0;
 
-    private static final double MAX_RPM = 6000.0;
+    static final double MAX_RPM = 6000.0;
 
     // Speed used if LT starts the motor before the camera has measured a distance to a tag (no
     // Limelight, or no tag seen yet). Shared by all the shooting programs: change it in ShooterRpmTable.
@@ -386,7 +388,7 @@ public class OBTeleOp_Consolidated extends LinearOpMode {
     private static final double MAX_VALID_DISTANCE_IN = 400.0;
 
     // Flip to REVERSE if the motor spins the wrong way
-    private static final DcMotorSimple.Direction MOTOR_DIRECTION = DcMotorSimple.Direction.FORWARD;
+    static final DcMotorSimple.Direction MOTOR_DIRECTION = DcMotorSimple.Direction.FORWARD;
 
     // =========================
     // Hardware
