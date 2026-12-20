@@ -195,6 +195,7 @@ public class TagLockAndAutoRpm {
     private int searchDirection = +1;                 // +1: servo position going up, -1: going down
     private boolean goingAround = false;              // swinging around to the far side for a tag
     private double pastTheEndSec = 0;                 // how long the tag has stayed past an end of travel
+    private final ShooterRpmTable.SpinRamp spinRamp = new ShooterRpmTable.SpinRamp();
     private int followedTagId = NO_TAG;               // the tag Sections 2 and 3 aim with
 
     // What the camera sees on this loop
@@ -469,8 +470,10 @@ public class TagLockAndAutoRpm {
         if (motorMode == MotorMode.STOPPED) {
             // Cut power (coast) rather than commanding 0 velocity, which would actively brake
             motor.setPower(0.0);
+            spinRamp.stop();
         } else {
-            motor.setVelocity(targetRpm * TICKS_PER_REV / 60.0);
+            // Rises gradually to the target (ShooterRpmTable.SPIN_RAMP_RPM_PER_SEC), so it doesn't overshoot
+            motor.setVelocity(spinRamp.next(targetRpm, actualRpm()) * TICKS_PER_REV / 60.0);
         }
     }
 
