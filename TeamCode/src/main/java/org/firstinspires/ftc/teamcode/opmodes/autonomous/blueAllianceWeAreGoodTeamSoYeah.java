@@ -21,6 +21,7 @@ import org.firstinspires.ftc.teamcode.MecanumDrive;
 import org.firstinspires.ftc.teamcode.PinpointLocalizer;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers;
 import org.firstinspires.ftc.teamcode.opmodes.Flippers.Flip;
+import org.firstinspires.ftc.teamcode.opmodes.OBTeleOp_Consolidated;
 import org.firstinspires.ftc.teamcode.opmodes.PoseStorage;
 
 import java.util.List;
@@ -161,12 +162,13 @@ public class blueAllianceWeAreGoodTeamSoYeah extends LinearOpMode {
     // the second shot the robot turns until the shooter (Road Runner's BACK) faces this point.
     private static final Vector2d SECOND_CELL = new Vector2d(9.4, 12.5);
 
-    // The intake: power, and which way each motor turns. +INTAKE_POWER must pull the balls in and feed
-    // them into the shooter. OB TeleOp Consolidated's directions (left FORWARD, right REVERSE) ran the
-    // intake backwards in this auto, so both are flipped here. If it runs backwards again, swap them back.
+    // The intake: +INTAKE_POWER must pull the balls in and feed them into the shooter (the same as RT
+    // in the TeleOp).
+    // Which way each intake motor turns: read from OB TeleOp Consolidated, so the auto always spins the
+    // intake the same way as the TeleOp. To flip a motor, change it THERE (it changes every program).
     private static final double INTAKE_POWER = 1.0;
-    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = DcMotorSimple.Direction.REVERSE;
-    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = DcMotorSimple.Direction.FORWARD;
+    private static final DcMotorSimple.Direction INTAKE_LEFT_DIRECTION  = OBTeleOp_Consolidated.INTAKE_LEFT_DIRECTION;
+    private static final DcMotorSimple.Direction INTAKE_RIGHT_DIRECTION = OBTeleOp_Consolidated.INTAKE_RIGHT_DIRECTION;
 
     // During Init, the Driver Hub warns if the Pinpoint says the robot moved more than this many inches,
     // or turned more than this many degrees, since INIT. Road Runner would then follow the whole path
