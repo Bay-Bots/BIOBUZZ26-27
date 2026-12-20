@@ -63,3 +63,6 @@ Only the sticks, the D-pad and LB / RB change the number that gets saved: moving
 
 ## Before a match / at the pit
 Run **Limelight Doctor** (TeleOp list). Its top line says what is wrong: no Limelight in the configuration, nothing answering (cable / power / booting), wrong pipeline, data but no tags, or all OK. It also turns the turret (left stick) and spins the motor (Y) to test them alone.
+
+## Testing the intake and spin motors
+Run **Intake + Shooter Motor Test** (group Test) with the robot on a stand: A runs intakeLeft, B runs intakeRight, Y both, RB + A/B/Y backwards, X spin motor on/off. It uses this TeleOp's motor directions, so if a motor turns the wrong way there, flip it in `OBTeleOp_Consolidated.java` (intake directions: in the autos too).
