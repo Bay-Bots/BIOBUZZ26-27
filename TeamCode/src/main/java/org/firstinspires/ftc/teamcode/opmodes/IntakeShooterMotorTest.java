@@ -24,7 +24,7 @@ import java.util.Locale;
  *
  * Gamepad 1:
  *   A (hold)            intakeLeft only   (in the TeleOp: RT)
- *   B (hold)            intakeRight only  (in the TeleOp: runs while the spin is on)
+ *   B (hold)            intakeRight only  (in the TeleOp: LT toggles it)
  *   Y (hold)            both intake motors
  *   RB (hold)           with A / B / Y: run them BACKWARDS (out)
  *   X (press)           spin motor ON / OFF at the test RPM (it ramps up like the TeleOp, coasts down)
